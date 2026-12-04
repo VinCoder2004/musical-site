@@ -37,13 +37,13 @@ import type { AdminProfile } from "@/lib/types";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { friendlyError } from "@/lib/errors";
 
-const PERIODS: Period[] = ["day", "week", "month", "year", "fiveyears"];
+const PERIODS: Period[] = ["day", "week", "month", "year", "all"];
 const PERIOD_SHORT: Record<Period, string> = {
   day: "Day",
   week: "Week",
   month: "Month",
   year: "Year",
-  fiveyears: "5 Yrs",
+  all: "All",
 };
 
 type Notice = {

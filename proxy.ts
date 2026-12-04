@@ -1,5 +1,5 @@
-import { createServerClient } from '@supabase/ssr';
-import { NextResponse, type NextRequest } from 'next/server';
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
 
 /**
  * Keeps the Supabase session fresh on the store and the admin, and keeps signed-out
@@ -15,10 +15,14 @@ export async function proxy(request: NextRequest) {
     {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll(list) {
+        setAll(
+          list: { name: string; value: string; options: CookieOptions }[],
+        ) {
           list.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
-          list.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          list.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options),
+          );
         },
       },
     },
@@ -29,13 +33,13 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  if (pathname.startsWith('/admin') && pathname !== '/admin/login' && !user) {
+  if (pathname.startsWith("/admin") && pathname !== "/admin/login" && !user) {
     const url = request.nextUrl.clone();
-    url.pathname = '/admin/login';
-    url.search = '';
+    url.pathname = "/admin/login";
+    url.search = "";
     return NextResponse.redirect(url);
   }
   return response;
 }
 
-export const config = { matcher: ['/', '/admin/:path*'] };
+export const config = { matcher: ["/", "/admin/:path*"] };

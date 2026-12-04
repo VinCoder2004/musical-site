@@ -239,7 +239,7 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
               Start date
               <input
                 type="date"
-                min="2017-01-01"
+                min="2023-12-01"
                 max={customDraft.to || today}
                 value={customDraft.from}
                 onChange={(event) =>
@@ -255,7 +255,7 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
               End date
               <input
                 type="date"
-                min={customDraft.from || "2017-01-01"}
+                min={customDraft.from || "2023-12-01"}
                 max={today}
                 value={customDraft.to}
                 onChange={(event) =>

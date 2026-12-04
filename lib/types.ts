@@ -10,14 +10,13 @@ export type Product = {
   rating: number;
   reviews: number;
   stock: number;
-  badge?: 'Sale' | 'Bestseller' | 'New';
+  badge?: "Sale" | "Bestseller" | "New";
   description: string;
   specs: string[];
   compatible: string[];
   color: string;
 };
 
-/** Row of the public `musical_store_products` view (numerics may arrive as strings). */
 export function toProduct(row: Record<string, unknown>): Product {
   return {
     id: String(row.id),
@@ -31,16 +30,26 @@ export function toProduct(row: Record<string, unknown>): Product {
     rating: Number(row.rating),
     reviews: Number(row.reviews),
     stock: Number(row.stock),
-    badge: (row.badge as Product['badge']) ?? undefined,
-    description: String(row.description ?? ''),
+    badge: (row.badge as Product["badge"]) ?? undefined,
+    description: String(row.description ?? ""),
     specs: (row.specs as string[]) ?? [],
     compatible: (row.compatible as string[]) ?? [],
-    color: String(row.color ?? '#B79261'),
+    color: String(row.color ?? "#B79261"),
   };
 }
 
-export type StoreSettings = { freeShippingMin: number; shippingFee: number; storeName: string };
+export type StoreSettings = {
+  freeShippingMin: number;
+  shippingFee: number;
+  storeName: string;
+};
 
-export type AdminProfile = { userId: string; fullName: string; email: string; role: 'Manager' | 'Staff' };
+export type AdminProfile = {
+  userId: string;
+  fullName: string;
+  email: string;
+  role: "Manager" | "Staff";
+};
 
-export const formatPeso = (value: number) => `₱${Math.round(value).toLocaleString('en-PH')}`;
+export const formatPeso = (value: number) =>
+  `₱${Math.round(value).toLocaleString("en-PH")}`;

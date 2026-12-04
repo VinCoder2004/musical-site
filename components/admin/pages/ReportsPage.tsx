@@ -1,65 +1,115 @@
-'use client';
+"use client";
 
-import { useCallback, useEffect, useState } from 'react';
-import { FileText } from 'lucide-react';
-import { supabaseBrowser } from '@/lib/supabase/client';
-import { friendlyError } from '@/lib/errors';
-import { Dialog, Field, linkButton, num, PageShell, SelectField, shortDate, TableCard, toCsv, downloadText, useToast } from '../ui';
-import { useAdminStats } from '../useAdminStats';
-import type { PageProps } from './types';
+import { useCallback, useEffect, useState } from "react";
+import { FileText } from "lucide-react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { friendlyError } from "@/lib/errors";
+import {
+  Dialog,
+  Field,
+  linkButton,
+  num,
+  PageShell,
+  SelectField,
+  shortDate,
+  TableCard,
+  toCsv,
+  downloadText,
+  useToast,
+} from "../ui";
+import { useAdminStats } from "../useAdminStats";
+import type { PageProps } from "./types";
 
 const TYPES = [
-  { value: 'sales', label: 'Sales report', range: true },
-  { value: 'top_products', label: 'Top products', range: true },
-  { value: 'inventory', label: 'Inventory status', range: false },
-  { value: 'low_stock', label: 'Low stock alert', range: false },
-  { value: 'customers', label: 'Customer purchase history', range: false },
+  { value: "sales", label: "Sales report", range: true },
+  { value: "top_products", label: "Top products", range: true },
+  { value: "inventory", label: "Inventory status", range: false },
+  { value: "low_stock", label: "Low stock alert", range: false },
+  { value: "customers", label: "Customer purchase history", range: false },
 ];
 
-interface ReportRow { id: number; name: string; type: string; period: string; generated_by: string; format: string; row_count: number; created_at: string }
+interface ReportRow {
+  id: number;
+  name: string;
+  type: string;
+  period: string;
+  generated_by: string;
+  format: string;
+  row_count: number;
+  created_at: string;
+}
 
-const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export default function ReportsPage({ onChanged }: PageProps) {
   const { stats, reload } = useAdminStats();
   const toast = useToast();
   const [rows, setRows] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState(false);
   const today = isoDate(new Date());
-  const [form, setForm] = useState({ type: 'sales', from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), to: today });
+  const [form, setForm] = useState({
+    type: "sales",
+    from: isoDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+    to: today,
+  });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error: loadError } = await supabaseBrowser().from('musical_reports')
-      .select('id, name, type, period, generated_by, format, row_count, created_at').order('created_at', { ascending: false }).limit(100);
+    const { data, error: loadError } = await supabaseBrowser()
+      .from("musical_reports")
+      .select(
+        "id, name, type, period, generated_by, format, row_count, created_at",
+      )
+      .order("created_at", { ascending: false })
+      .limit(100);
     if (loadError) toast.show(friendlyError(loadError), true);
     setRows((data ?? []) as ReportRow[]);
     setLoading(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const selected = TYPES.find(t => t.value === form.type)!;
+  const selected = TYPES.find((t) => t.value === form.type)!;
 
   async function generate() {
-    if (selected.range && (!form.from || !form.to || form.to < form.from)) return setError('Choose a valid date range.');
+    if (selected.range && (!form.from || !form.to || form.to < form.from))
+      return setError("Choose a valid date range.");
     setBusy(true);
-    setError('');
+    setError("");
     const supabase = supabaseBrowser();
-    const { data, error: dataError } = await supabase.rpc('musical_report_data', {
-      p_type: form.type, p_from: selected.range ? form.from : null, p_to: selected.range ? form.to : null,
-    });
-    if (dataError || !data) { setBusy(false); return setError(friendlyError(dataError)); }
-    const report = data as { columns: string[]; rows: (string | number | null)[][] };
+    const { data, error: dataError } = await supabase.rpc(
+      "musical_report_data",
+      {
+        p_type: form.type,
+        p_from: selected.range ? form.from : null,
+        p_to: selected.range ? form.to : null,
+      },
+    );
+    if (dataError || !data) {
+      setBusy(false);
+      return setError(friendlyError(dataError));
+    }
+    const report = data as {
+      columns: string[];
+      rows: (string | number | null)[][];
+    };
     const csv = toCsv(report.columns, report.rows);
-    const period = selected.range ? `${form.from} to ${form.to}` : `As of ${today}`;
+    const period = selected.range
+      ? `${form.from} to ${form.to}`
+      : `As of ${today}`;
     const name = `${selected.label} — ${period}`;
-    const { error: saveError } = await supabase.rpc('musical_save_report', {
-      p_name: name, p_type: form.type, p_period: period, p_content: csv, p_rows: report.rows.length,
+    const { error: saveError } = await supabase.rpc("musical_save_report", {
+      p_name: name,
+      p_type: form.type,
+      p_period: period,
+      p_content: csv,
+      p_rows: report.rows.length,
     });
     setBusy(false);
     if (saveError) return setError(friendlyError(saveError));
@@ -72,45 +122,142 @@ export default function ReportsPage({ onChanged }: PageProps) {
   }
 
   async function download(row: ReportRow) {
-    const { data, error: loadError } = await supabaseBrowser().from('musical_reports').select('content').eq('id', row.id).single();
+    const { data, error: loadError } = await supabaseBrowser()
+      .from("musical_reports")
+      .select("content")
+      .eq("id", row.id)
+      .single();
     if (loadError || !data) return toast.show(friendlyError(loadError), true);
-    downloadText(`${row.type}-${row.created_at.slice(0, 10)}.csv`, String(data.content));
+    downloadText(
+      `${row.type}-${row.created_at.slice(0, 10)}.csv`,
+      String(data.content),
+    );
   }
 
   const q = search.trim().toLowerCase();
-  const filtered = q ? rows.filter(r => `${r.name} ${r.type} ${r.period} ${r.generated_by}`.toLowerCase().includes(q)) : rows;
+  const filtered = q
+    ? rows.filter((r) =>
+        `${r.name} ${r.type} ${r.period} ${r.generated_by}`
+          .toLowerCase()
+          .includes(q),
+      )
+    : rows;
 
   return (
-    <PageShell icon={FileText} color="#F59E0B" bg="#FFFBEB" title="Reports" subtitle="Generate and download business reports."
+    <PageShell
+      icon={FileText}
+      color="#F59E0B"
+      bg="#FFFBEB"
+      title="Reports"
+      subtitle="Generate and download business reports."
       actions={[
-        { label: 'New Report', onClick: () => { setError(''); setDialog(true); } },
-        { label: 'Export List', icon: 'download', onClick: () => {
-            downloadText(`szkc-reports-${today}.csv`, toCsv(['Report', 'Type', 'Period', 'Generated By', 'Rows', 'Date'],
-              filtered.map(r => [r.name, r.type, r.period, r.generated_by, r.row_count, shortDate(r.created_at)])));
-          } },
+        {
+          label: "New Report",
+          onClick: () => {
+            setError("");
+            setDialog(true);
+          },
+        },
+        {
+          label: "Export List",
+          icon: "download",
+          onClick: () => {
+            downloadText(
+              `szkc-reports-${today}.csv`,
+              toCsv(
+                ["Report", "Type", "Period", "Generated By", "Rows", "Date"],
+                filtered.map((r) => [
+                  r.name,
+                  r.type,
+                  r.period,
+                  r.generated_by,
+                  r.row_count,
+                  shortDate(r.created_at),
+                ]),
+              ),
+            );
+          },
+        },
       ]}
       stats={[
-        { label: 'Reports Generated', value: stats ? num(stats.reports.generated) : '—' },
-        { label: 'Report Types', value: String(TYPES.length) },
-        { label: 'Last Generated', value: stats?.reports.last ?? '—' },
-        { label: 'Formats Available', value: 'CSV' },
-      ]}>
-      <TableCard title="Reports Records" color="#F59E0B" search={search} onSearch={setSearch} loading={loading}
+        {
+          label: "Reports Generated",
+          value: stats ? num(stats.reports.generated) : "—",
+        },
+        { label: "Report Types", value: String(TYPES.length) },
+        { label: "Last Generated", value: stats?.reports.last ?? "—" },
+        { label: "Formats Available", value: "CSV" },
+      ]}
+    >
+      <TableCard
+        title="Reports Records"
+        color="#F59E0B"
+        search={search}
+        onSearch={setSearch}
+        loading={loading}
         empty="No reports yet. Click New Report to generate one."
-        columns={['Report Name', 'Type', 'Period', 'Generated By', 'Rows', 'Date', '']}
-        rows={filtered.map(r => [
-          r.name, TYPES.find(t => t.value === r.type)?.label ?? r.type, r.period, r.generated_by, num(r.row_count), shortDate(r.created_at),
-          <button key="d" className={linkButton} style={{ color: '#D97706' }} onClick={() => void download(r)}>Download</button>,
-        ])} />
+        columns={[
+          "Report Name",
+          "Type",
+          "Period",
+          "Generated By",
+          "Rows",
+          "Date",
+          "",
+        ]}
+        rows={filtered.map((r) => [
+          r.name,
+          TYPES.find((t) => t.value === r.type)?.label ?? r.type,
+          r.period,
+          r.generated_by,
+          num(r.row_count),
+          shortDate(r.created_at),
+          <button
+            key="d"
+            className={linkButton}
+            style={{ color: "#D97706" }}
+            onClick={() => void download(r)}
+          >
+            Download
+          </button>,
+        ])}
+      />
 
       {dialog && (
-        <Dialog title="Generate report" description="Reports are saved here and can be downloaded again anytime."
-          onClose={() => setDialog(false)} onSubmit={() => void generate()} busy={busy} error={error} submitLabel="Generate & download">
-          <SelectField label="Report type" value={form.type} onChange={v => setForm(f => ({ ...f, type: v }))} options={TYPES.map(t => ({ value: t.value, label: t.label }))} />
+        <Dialog
+          title="Generate report"
+          description="Reports are saved here and can be downloaded again anytime."
+          onClose={() => setDialog(false)}
+          onSubmit={() => void generate()}
+          busy={busy}
+          error={error}
+          submitLabel="Generate & download"
+        >
+          <SelectField
+            label="Report type"
+            value={form.type}
+            onChange={(v) => setForm((f) => ({ ...f, type: v }))}
+            options={TYPES.map((t) => ({ value: t.value, label: t.label }))}
+          />
           {selected.range && (
             <div className="grid grid-cols-2 gap-3">
-              <Field label="From" type="date" value={form.from} max={form.to || today} required onChange={v => setForm(f => ({ ...f, from: v }))} />
-              <Field label="To" type="date" value={form.to} min={form.from} max={today} required onChange={v => setForm(f => ({ ...f, to: v }))} />
+              <Field
+                label="From"
+                type="date"
+                value={form.from}
+                max={form.to || today}
+                required
+                onChange={(v) => setForm((f) => ({ ...f, from: v }))}
+              />
+              <Field
+                label="To"
+                type="date"
+                value={form.to}
+                min={form.from}
+                max={today}
+                required
+                onChange={(v) => setForm((f) => ({ ...f, to: v }))}
+              />
             </div>
           )}
         </Dialog>

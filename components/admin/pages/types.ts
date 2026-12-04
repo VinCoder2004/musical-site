@@ -11,7 +11,7 @@ export interface PageProps {
 export interface ProductRow {
   id: string; sku: string; name: string; brand: string; model: string; category: string; type: string;
   price: number | string; cost: number | string; stock: number; low_stock_at: number; badge: string | null;
-  description: string; specs: string[]; color: string; active: boolean;
+  description: string; specs: string[]; color: string; active: boolean; image_url?: string | null;
 }
 
 export const productStatus = (p: Pick<ProductRow, 'active' | 'stock' | 'low_stock_at'>) =>

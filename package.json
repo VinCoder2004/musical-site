@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "create-admin": "node --env-file=.env.local scripts/create-admin.mjs"
+    "create-admin": "node --env-file=.env.local scripts/create-admin.mjs",
+    "download-product-images": "node --env-file=.env.local scripts/download-product-images.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

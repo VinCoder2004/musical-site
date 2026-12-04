@@ -82,6 +82,7 @@
 .visual-brand { font-family: 'Manrope'; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .visual-model { max-width: 80%; overflow: hidden; font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .product-visual small { margin-top: 4px; font-size: 7px; letter-spacing: .18em; opacity: .6; }
+.product-visual .visual-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .product-visual.large { min-height: 500px; border-radius: 18px; }
 .product-visual.large .visual-icon { width: 90px; height: 90px; }
 .product-visual.large .visual-brand { font-size: 21px; }

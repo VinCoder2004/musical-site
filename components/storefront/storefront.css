@@ -1588,8 +1588,20 @@ footer span {
     width: calc(100% - 30px);
   }
   .announcement {
-    justify-content: flex-start;
-    padding-left: 15px;
+    justify-content: space-between;
+    gap: 10px;
+    padding-inline: 15px;
+    font-size: 10px;
+  }
+  .announcement > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .announcement > a {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .announcement button {
     right: 15px;

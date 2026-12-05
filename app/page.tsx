@@ -24,6 +24,7 @@ export default async function StorePage() {
     storeName: String(map.get('store_name') ?? 'SZKC Musical Instrument Store'),
     freeShippingMin: Number(map.get('free_shipping_min') ?? 5000),
     shippingFee: Number(map.get('shipping_fee') ?? 250),
+    paymentWindowMinutes: Number(map.get('payment_window_minutes') ?? 30),
   };
   const user = auth.data.user ? { id: auth.data.user.id, email: auth.data.user.email ?? '' } : null;
 

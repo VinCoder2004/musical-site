@@ -41,7 +41,7 @@ export function toProduct(row: Record<string, unknown>): Product {
   };
 }
 
-export type StoreSettings = { freeShippingMin: number; shippingFee: number; storeName: string };
+export type StoreSettings = { freeShippingMin: number; shippingFee: number; storeName: string; paymentWindowMinutes: number };
 
 export type AdminProfile = { userId: string; fullName: string; email: string; role: 'Manager' | 'Staff' };
 

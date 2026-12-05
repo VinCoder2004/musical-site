@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, CircleUserRound,
-  CreditCard, Filter, Heart, LogOut, Menu, Minus, Music2, PackageCheck,
+  CreditCard, Filter, Heart, Lock, LogOut, Menu, Minus, Music2, PackageCheck,
   Search, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles,
   Star, Store, Trash2, Truck, X,
 } from 'lucide-react';
@@ -13,7 +13,8 @@ import { friendlyError } from '@/lib/errors';
 import { formatPeso, type Product, type StoreSettings } from '@/lib/types';
 import './storefront.css';
 
-type Page = 'home' | 'browse' | 'product' | 'cart' | 'checkout' | 'account';
+type Page = 'home' | 'browse' | 'product' | 'cart' | 'checkout' | 'pay' | 'account';
+type PayTarget = { id: string; total: number; method: string; dueAt: string | null };
 type CartLine = { product: Product; qty: number };
 type StoreUser = { id: string; email: string } | null;
 type PurchasedItem = { product: Product; date: string };
@@ -26,7 +27,7 @@ const GROUPS = [
 ];
 
 const Catalog = createContext<{ products: Product[]; byId: Map<string, Product>; settings: StoreSettings }>({
-  products: [], byId: new Map(), settings: { freeShippingMin: 5000, shippingFee: 250, storeName: 'SZKC' },
+  products: [], byId: new Map(), settings: { freeShippingMin: 5000, shippingFee: 250, storeName: 'SZKC', paymentWindowMinutes: 30 },
 });
 const useCatalog = () => useContext(Catalog);
 
@@ -79,12 +80,15 @@ function ProductCard({ product, onOpen, onAdd, wished, onWish }: {
   product: Product; onOpen: () => void; onAdd: () => void; wished: boolean; onWish: () => void;
 }) {
   const soldOut = product.stock === 0;
+  const [added, setAdded] = useState(false);
+  const lowStock = product.stock > 0 && product.stock <= 5;
   return (
     <article className={`product-card ${soldOut ? 'is-sold-out' : ''}`} onClick={onOpen}>
       <div className="card-media">
         <ProductVisual product={product} />
         {product.badge && <span className={`product-badge ${product.badge.toLowerCase()}`}>{product.badge}</span>}
         {soldOut && <span className="stock-badge">Out of stock</span>}
+        {lowStock && !product.badge && <span className="stock-badge low">Only {product.stock} left</span>}
         <button className={`wish-button ${wished ? 'active' : ''}`} onClick={event => { event.stopPropagation(); onWish(); }} aria-label="Save to wishlist">
           <Heart size={16} fill={wished ? 'currentColor' : 'none'} />
         </button>
@@ -95,8 +99,8 @@ function ProductCard({ product, onOpen, onAdd, wished, onWish }: {
         <div className="card-rating"><Rating value={product.rating} reviews={product.reviews} /></div>
         <div className="card-footer">
           <strong>{formatPeso(product.price)}</strong>
-          <button disabled={soldOut} onClick={event => { event.stopPropagation(); onAdd(); }} aria-label={`Add ${product.name} to cart`}>
-            {soldOut ? 'Sold out' : <ShoppingBag size={16} />}
+          <button disabled={soldOut} className={added ? 'added' : ''} onClick={event => { event.stopPropagation(); onAdd(); setAdded(true); window.setTimeout(() => setAdded(false), 1200); }} aria-label={`Add ${product.name} to cart`}>
+            {soldOut ? 'Sold out' : added ? <Check size={16} /> : <ShoppingBag size={16} />}
           </button>
         </div>
       </div>
@@ -260,8 +264,8 @@ function ProductPage({ product, goBack, add, openProduct, wishlist, toggleWish }
   );
 }
 
-function Cart({ cart, update, remove, checkout, browse, openProduct, add, recent }: {
-  cart: CartLine[]; update: (id: string, qty: number) => void; remove: (id: string) => void; checkout: () => void; browse: () => void;
+function Cart({ cart, update, remove, checkout, browse, openProduct, add, recent, signedIn }: {
+  signedIn: boolean; cart: CartLine[]; update: (id: string, qty: number) => void; remove: (id: string) => void; checkout: () => void; browse: () => void;
   openProduct: (product: Product) => void; add: (product: Product) => void; recent: PurchasedItem[];
 }) {
   const { settings } = useCatalog();
@@ -273,7 +277,7 @@ function Cart({ cart, update, remove, checkout, browse, openProduct, add, recent
       {!cart.length ? <div className="empty-cart"><ShoppingBag size={38} /><h2>Your cart is empty</h2><p>Explore our instruments, strings and accessories.</p><Button onClick={browse}>Start shopping</Button></div> : (
         <div className="cart-layout">
           <div className="cart-lines">{cart.map(({ product, qty }) => <article className="cart-line" key={product.id}><button onClick={() => openProduct(product)}><ProductVisual product={product} /></button><div className="line-copy"><small>{product.brand}</small><strong>{product.name}</strong><span>{product.type}</span><button onClick={() => remove(product.id)}><Trash2 size={13} /> Remove</button></div><div className="quantity"><button onClick={() => update(product.id, qty - 1)} aria-label="Decrease quantity"><Minus size={13} /></button><span>{qty}</span><button onClick={() => update(product.id, qty + 1)} disabled={qty >= Math.min(MAX_QTY, product.stock)} aria-label="Increase quantity">+</button></div><strong className="line-price">{formatPeso(product.price * qty)}</strong></article>)}</div>
-          <aside className="order-summary"><h2>Order summary</h2><span><small>Subtotal</small><strong>{formatPeso(subtotal)}</strong></span><span><small>Shipping</small><strong>{shipping === 0 ? 'Free' : formatPeso(shipping)}</strong></span><span><small>Estimated VAT</small><strong>Included</strong></span><div className="summary-total"><small>Total</small><strong>{formatPeso(subtotal + shipping)}</strong></div><Button onClick={checkout}>Proceed to checkout <ArrowRight size={16} /></Button><p><ShieldCheck size={14} /> Secure checkout • GCash, cards & cash on delivery</p></aside>
+          <aside className="order-summary"><h2>Order summary</h2><span><small>Subtotal</small><strong>{formatPeso(subtotal)}</strong></span><span><small>Shipping</small><strong>{shipping === 0 ? 'Free' : formatPeso(shipping)}</strong></span><span><small>Estimated VAT</small><strong>Included</strong></span><div className="summary-total"><small>Total</small><strong>{formatPeso(subtotal + shipping)}</strong></div><Button onClick={checkout}>{signedIn ? <>Proceed to checkout <ArrowRight size={16} /></> : <><Lock size={15} /> Sign in to check out</>}</Button><p><ShieldCheck size={14} /> {signedIn ? 'Secure checkout • GCash, cards & cash on delivery' : 'You’ll sign in or create an account first — your cart is saved'}</p></aside>
         </div>
       )}
       <RecentPurchasesStrip items={recent} onOpen={openProduct} onAdd={add} />
@@ -332,10 +336,192 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
   );
 }
 
+
+function useCountdown(dueAt: string | null) {
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!dueAt) { setLeft(null); return; }
+    const tick = () => setLeft(Math.max(0, new Date(dueAt).getTime() - Date.now()));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [dueAt]);
+  return left;
+}
+const clock = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
+const cardBrand = (digits: string) => (/^4/.test(digits) ? 'Visa' : /^(5[1-5]|2[2-7])/.test(digits) ? 'Mastercard' : '');
+const groupCard = (value: string) => value.replace(/\D/g, '').slice(0, 19).replace(/(.{4})/g, '$1 ').trim();
+const formatExpiry = (value: string) => { const d = value.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; };
+
+/** Demo payment page. It talks to /api/payments (a simulated gateway): no real money moves. */
+function PaymentScreen({ target, onPaid, onViewOrders, onShop }: { target: PayTarget; onPaid: () => void; onViewOrders: () => void; onShop: () => void }) {
+  const left = useCountdown(target.dueAt);
+  const expired = left !== null && left <= 0;
+  const isGcash = target.method === 'GCash';
+  const [stage, setStage] = useState<'form' | 'processing' | 'paid'>('form');
+  const [error, setError] = useState('');
+  const [text, setText] = useState('');
+  const [receipt, setReceipt] = useState<{ reference: string; detail: string; at: string } | null>(null);
+  const [card, setCard] = useState({ number: '', name: '', expiry: '', cvc: '' });
+  const [gcash, setGcash] = useState({ mobile: '', otp: '', sent: false });
+  const brand = cardBrand(card.number.replace(/\s/g, ''));
+
+  async function pay() {
+    setError('');
+    if (isGcash && !gcash.sent) {
+      if (!/^(09|\+639)\d{9}$/.test(gcash.mobile.replace(/[\s-]/g, ''))) return setError('Enter a valid GCash mobile number, e.g. 0917 555 0184.');
+      setGcash(g => ({ ...g, sent: true }));
+      return;
+    }
+    setStage('processing');
+    setText(isGcash ? 'Authorizing with GCash…' : 'Contacting your bank…');
+    const timer = window.setTimeout(() => setText('Confirming your payment…'), 1100);
+    try {
+      const response = await fetch('/api/payments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: target.id, method: target.method, card: isGcash ? undefined : card, gcash: isGcash ? { mobile: gcash.mobile, otp: gcash.otp } : undefined }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; reference?: string; detail?: string };
+      if (!response.ok || !data.ok) {
+        setError(data.error ?? 'Payment failed. Please try again.');
+        setStage('form');
+      } else {
+        setReceipt({ reference: data.reference ?? '', detail: data.detail ?? target.method, at: new Date().toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' }) });
+        setStage('paid');
+        onPaid();
+      }
+    } catch {
+      setError('We couldn’t reach the payment service. Check your connection and try again.');
+      setStage('form');
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  if (stage === 'paid' && receipt) {
+    return (
+      <div className="checkout-success store-container">
+        <span><Check size={34} /></span>
+        <h1>Payment successful</h1>
+        <p>Thank you! We’ve received {formatPeso(target.total)} for order <strong>{target.id}</strong>. We’ll prepare it for delivery.</p>
+        <dl className="receipt">
+          <div><dt>Order</dt><dd>{target.id}</dd></div>
+          <div><dt>Reference</dt><dd>{receipt.reference}</dd></div>
+          <div><dt>Paid with</dt><dd>{receipt.detail}</dd></div>
+          <div><dt>Amount</dt><dd>{formatPeso(target.total)}</dd></div>
+          <div><dt>Date</dt><dd>{receipt.at}</dd></div>
+        </dl>
+        <div className="receipt-actions"><Button onClick={onViewOrders}>View my orders</Button><Button kind="secondary" onClick={onShop}>Continue shopping</Button></div>
+      </div>
+    );
+  }
+  if (stage === 'processing') {
+    return (
+      <div className="checkout-success store-container" role="status" aria-live="polite">
+        <span className="spinner-wrap"><i className="spinner" /></span>
+        <h1>Processing payment</h1>
+        <p>{text}<br />Please don’t close this page.</p>
+      </div>
+    );
+  }
+  if (expired) {
+    return (
+      <div className="checkout-success store-container">
+        <span className="warn"><Lock size={30} /></span>
+        <h1>Payment window expired</h1>
+        <p>Order <strong>{target.id}</strong> wasn’t paid in time, so it was released and the items went back in stock. You can place a new order any time.</p>
+        <Button onClick={onShop}>Back to the store</Button>
+      </div>
+    );
+  }
+  const urgent = left !== null && left < 5 * 60 * 1000;
+  return (
+    <div className="checkout-page store-container">
+      <form className="checkout-form" onSubmit={event => { event.preventDefault(); void pay(); }}>
+        <span className="eyebrow">Secure payment</span>
+        <h1>{isGcash ? 'Pay with GCash' : 'Pay by card'}</h1>
+        <div className="demo-banner"><Lock size={14} /> Demo payment — no real money is charged and no real cards are accepted.</div>
+        <section>
+          {isGcash ? (
+            <>
+              <h2><span className="gcash">G</span> GCash</h2>
+              <div className="form-grid">
+                <label className="wide">GCash mobile number
+                  <input value={gcash.mobile} onChange={e => setGcash(g => ({ ...g, mobile: e.target.value, sent: false, otp: '' }))} inputMode="tel" autoComplete="tel" placeholder="0917 555 0184" required />
+                </label>
+                {gcash.sent && (
+                  <>
+                    <div className="wide sms-bubble"><small>Demo SMS</small>Your GCash verification code is <strong>123456</strong>. Never share it with anyone.</div>
+                    <label className="wide">6-digit verification code
+                      <input value={gcash.otp} onChange={e => setGcash(g => ({ ...g, otp: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus required />
+                    </label>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <h2><CreditCard size={16} /> Card details</h2>
+              <div className="form-grid">
+                <label className="wide">Card number
+                  <span className="input-with-badge">
+                    <input value={card.number} onChange={e => setCard(c => ({ ...c, number: groupCard(e.target.value) }))} inputMode="numeric" autoComplete="cc-number" placeholder="4242 4242 4242 4242" required />
+                    {brand && <em>{brand}</em>}
+                  </span>
+                </label>
+                <label className="wide">Name on card<input value={card.name} onChange={e => setCard(c => ({ ...c, name: e.target.value }))} autoComplete="cc-name" required /></label>
+                <label>Expiry (MM/YY)<input value={card.expiry} onChange={e => setCard(c => ({ ...c, expiry: formatExpiry(e.target.value) }))} inputMode="numeric" autoComplete="cc-exp" placeholder="MM/YY" maxLength={5} required /></label>
+                <label>CVC<input value={card.cvc} onChange={e => setCard(c => ({ ...c, cvc: e.target.value.replace(/\D/g, '').slice(0, 4) }))} inputMode="numeric" autoComplete="cc-csc" placeholder="123" maxLength={4} required /></label>
+              </div>
+              <button type="button" className="test-card-link" onClick={() => setCard({ number: '4242 4242 4242 4242', name: 'Demo Customer', expiry: `12/${String((new Date().getFullYear() + 3) % 100).padStart(2, '0')}`, cvc: '123' })}>
+                Fill in demo test card
+              </button>
+            </>
+          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
+        </section>
+        <button type="submit" hidden />
+      </form>
+      <aside className="order-summary checkout-summary">
+        <h2>Order {target.id}</h2>
+        <span><small>Amount due</small><strong>{formatPeso(target.total)}</strong></span>
+        {left !== null && <span><small>Pay within</small><strong className={urgent ? 'urgent' : ''}>{clock(left)}</strong></span>}
+        <div className="summary-total"><small>Total</small><strong>{formatPeso(target.total)}</strong></div>
+        <Button onClick={() => void pay()}><Lock size={15} /> {isGcash && !gcash.sent ? 'Send verification code' : `Pay ${formatPeso(target.total)}`}</Button>
+        <p><ShieldCheck size={14} /> Your items are reserved until the timer ends</p>
+      </aside>
+    </div>
+  );
+}
+
+type PaymentRecord = { status: string; method: string; reference: string | null; detail: string | null; due_at: string | null };
+
+function PaymentLine({ order, onPay }: { order: OrderRecord; onPay: (target: PayTarget) => void }) {
+  const pay = paymentOf(order);
+  const left = useCountdown(order.status === 'Processing' && pay?.status === 'Pending' ? pay.due_at : null);
+  if (!pay) return null;
+  const online = pay.method !== 'Cash on Delivery';
+  let label = '';
+  if (pay.status === 'Paid') label = `Paid · ${pay.detail ?? pay.method}${pay.reference ? ` · Ref ${pay.reference}` : ''}`;
+  else if (pay.status === 'Refunded') label = `Refunded to ${pay.detail ?? 'your original payment method'}`;
+  else if (order.status === 'Cancelled' || pay.status === 'Failed') label = 'Payment not completed';
+  else if (!online) label = 'Pay in cash when your order arrives';
+  else label = left !== null && left <= 0 ? 'Payment window expired' : `Awaiting payment${left !== null ? ` · ${clock(left)} left` : ''}`;
+  const canPay = online && order.status === 'Processing' && pay.status === 'Pending' && (left === null || left > 0);
+  return (
+    <div className="order-payment">
+      <span className={`pay-dot ${pay.status.toLowerCase()}`} />
+      <span>{label}</span>
+      {canPay && <Button onClick={() => onPay({ id: order.id, total: Number(order.total), method: pay.method, dueAt: pay.due_at })}>Pay now</Button>}
+    </div>
+  );
+}
+
 type CustomerRecord = { name: string; phone: string | null; city: string | null; address: string | null; created_at: string } | null;
 
-function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
-  cart: CartLine[]; user: StoreUser; customer: CustomerRecord; onAuth: () => void; onPlaced: () => void; onViewOrders: () => void;
+function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders, onPay }: {
+  cart: CartLine[]; user: StoreUser; customer: CustomerRecord; onAuth: () => void; onPlaced: () => void; onViewOrders: () => void; onPay: (target: PayTarget) => void;
 }) {
   const { settings } = useCatalog();
   const router = useRouter();
@@ -360,7 +546,7 @@ function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
       <div className="checkout-success store-container">
         <span><Check size={34} /></span>
         <h1>Order received</h1>
-        <p>Thank you! Your order <strong>{placed.id}</strong> ({formatPeso(placed.total)}) is being processed. We’ll contact you with payment and delivery details.</p>
+        <p>Thank you! Your order <strong>{placed.id}</strong> ({formatPeso(placed.total)}) is confirmed. Please prepare the exact amount — you’ll pay in cash when it arrives.</p>
         <Button onClick={onViewOrders}>View order history</Button>
       </div>
     );
@@ -380,16 +566,17 @@ function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
       if (rpcError.message.includes('out_of_stock')) router.refresh(); // pull fresh stock levels
       return;
     }
-    const result = data as { order_id: string; total: number };
-    setPlaced({ id: result.order_id, total: Number(result.total) });
+    const result = data as { order_id: string; total: number; method: string; due_at: string | null };
     onPlaced();
     router.refresh();
+    if (result.method === 'Cash on Delivery') setPlaced({ id: result.order_id, total: Number(result.total) });
+    else onPay({ id: result.order_id, total: Number(result.total), method: result.method, dueAt: result.due_at });
   }
 
   const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, [key]: event.target.value }));
   const payments = [
-    { id: 'GCash', title: 'GCash', note: 'We’ll send a payment link after confirming your order', icon: <span className="gcash">G</span> },
-    { id: 'Credit/Debit Card', title: 'Credit or debit card', note: 'Pay securely via a payment link — no card details here', icon: <CreditCard size={18} /> },
+    { id: 'GCash', title: 'GCash', note: 'Pay instantly in the next step (demo)', icon: <span className="gcash">G</span> },
+    { id: 'Credit/Debit Card', title: 'Credit or debit card', note: 'Visa or Mastercard in the next step (demo)', icon: <CreditCard size={18} /> },
     { id: 'Cash on Delivery', title: 'Cash on delivery', note: 'Pay when your order arrives', icon: <Truck size={18} /> },
   ];
 
@@ -400,7 +587,7 @@ function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
         <section><h2><span>1</span> Contact</h2><div className="form-grid">
           <label>Full name<input value={form.name} onChange={set('name')} required minLength={2} autoComplete="name" /></label>
           <label>Email<input value={user.email} readOnly /></label>
-          <label className="wide">Mobile number<input value={form.phone} onChange={set('phone')} required placeholder="+63 917 555 0184" autoComplete="tel" /></label>
+          <label className="wide">Mobile number<input value={form.phone} onChange={set('phone')} required placeholder="+63 917 555 0184" autoComplete="tel" inputMode="tel" pattern="\+?[0-9][0-9 \-]{7,17}" title="Enter a valid mobile number, e.g. 0917 555 0184" /></label>
         </div></section>
         <section><h2><span>2</span> Delivery address</h2><div className="form-grid">
           <label className="wide">Street address<input value={form.address} onChange={set('address')} required minLength={5} autoComplete="street-address" /></label>
@@ -415,15 +602,15 @@ function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
             </label>
           ))}
         </div></section>
-        {error && <p role="alert" style={{ color: '#B91C1C', fontSize: 13, marginTop: 12 }}>{error}</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
         <button type="submit" hidden />
       </form>
       <aside className="order-summary checkout-summary"><h2>Your order</h2>
         {cart.map(line => <span key={line.product.id}><small>{line.qty}× {line.product.name}</small><strong>{formatPeso(line.qty * line.product.price)}</strong></span>)}
         <span><small>Shipping</small><strong>{shipping === 0 ? 'Free' : formatPeso(shipping)}</strong></span>
         <div className="summary-total"><small>Total</small><strong>{formatPeso(subtotal + shipping)}</strong></div>
-        <Button disabled={!cart.length || busy} onClick={() => void place()}>{busy ? 'Placing order…' : 'Place order'}</Button>
-        <p><ShieldCheck size={14} /> Prices are confirmed by SZKC when you place the order</p>
+        <Button disabled={!cart.length || busy} onClick={() => void place()}>{busy ? 'Placing order…' : form.payment === 'Cash on Delivery' ? 'Place order' : 'Place order & pay'}</Button>
+        <p><ShieldCheck size={14} /> {form.payment === 'Cash on Delivery' ? 'Prices are confirmed by SZKC when you place the order' : `You’ll pay on the next step. Items are reserved for ${settings.paymentWindowMinutes} minute${settings.paymentWindowMinutes === 1 ? '' : 's'}.`}</p>
       </aside>
     </div>
   );
@@ -432,9 +619,14 @@ function Checkout({ cart, user, customer, onAuth, onPlaced, onViewOrders }: {
 type OrderRecord = {
   id: string; status: string; total: number | string; ordered_at: string; payment_method: string;
   musical_order_items: { product_id: string; qty: number; unit_price: number | string }[];
+  musical_payments: PaymentRecord | PaymentRecord[] | null;
 };
+const paymentOf = (order: OrderRecord): PaymentRecord | null =>
+  Array.isArray(order.musical_payments) ? order.musical_payments[0] ?? null : order.musical_payments;
 
-function Account({ user, customer, orders, ordersLoading, wishlist, openProduct, add, toggleWish, onAuth, reload, signOut }: {
+
+function Account({ user, customer, orders, ordersLoading, wishlist, openProduct, add, toggleWish, onAuth, reload, signOut, onPay }: {
+  onPay: (target: PayTarget) => void;
   user: StoreUser; customer: CustomerRecord; orders: OrderRecord[]; ordersLoading: boolean; wishlist: string[];
   openProduct: (product: Product) => void; add: (product: Product) => void; toggleWish: (id: string) => void;
   onAuth: () => void; reload: () => void; signOut: () => void;
@@ -446,6 +638,7 @@ function Account({ user, customer, orders, ordersLoading, wishlist, openProduct,
   const [profile, setProfile] = useState({ name: '', phone: '', city: '', address: '' });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
 
   useEffect(() => {
     setProfile({ name: customer?.name ?? '', phone: customer?.phone ?? '', city: customer?.city ?? '', address: customer?.address ?? '' });
@@ -459,11 +652,15 @@ function Account({ user, customer, orders, ordersLoading, wishlist, openProduct,
   const purchased = Array.from(new Set(active.flatMap(o => o.musical_order_items.map(i => i.product_id)))).map(id => byId.get(id)).filter(Boolean) as Product[];
   const replacement = Array.from(new Set(purchased.flatMap(p => p.compatible))).map(id => byId.get(id)).filter((p): p is Product => !!p && !purchased.includes(p)).slice(0, 4);
 
-  async function cancel(id: string) {
+  async function cancel(order: OrderRecord) {
+    const paid = paymentOf(order)?.status === 'Paid';
     setBusy(true);
-    const { error } = await supabaseBrowser().rpc('musical_cancel_my_order', { p_order_id: id });
+    const { error } = await supabaseBrowser().rpc('musical_cancel_my_order', { p_order_id: order.id });
     setBusy(false);
-    setMessage(error ? friendlyError(error) : `Order ${id} was cancelled.`);
+    setConfirmCancel(null);
+    setMessage(error ? friendlyError(error) : paid
+      ? `Order ${order.id} was cancelled and your payment was refunded to the original method (demo: 3–5 business days).`
+      : `Order ${order.id} was cancelled. The items went back into stock.`);
     reload();
     router.refresh();
   }
@@ -494,9 +691,12 @@ function Account({ user, customer, orders, ordersLoading, wishlist, openProduct,
           </div>
         );
       })}
-      <div className="order-product" style={{ justifyContent: 'space-between' }}>
+      <PaymentLine order={order} onPay={onPay} />
+      <div className="order-product order-total-row">
         <strong>Total {formatPeso(Number(order.total))}</strong>
-        {order.status === 'Processing' && <Button kind="secondary" disabled={busy} onClick={() => void cancel(order.id)}>Cancel order</Button>}
+        {order.status === 'Processing' && (confirmCancel === order.id
+          ? <span className="cancel-confirm"><small>{paymentOf(order)?.status === 'Paid' ? 'Cancel and refund this order?' : 'Cancel this order?'}</small><Button kind="secondary" disabled={busy} onClick={() => void cancel(order)}>{busy ? 'Cancelling…' : 'Yes, cancel'}</Button><Button kind="ghost" onClick={() => setConfirmCancel(null)}>Keep order</Button></span>
+          : <Button kind="secondary" onClick={() => setConfirmCancel(order.id)}>Cancel order</Button>)}
       </div>
     </section>
   );
@@ -515,8 +715,8 @@ function Account({ user, customer, orders, ordersLoading, wishlist, openProduct,
           </button>
         ))}
       </div>
-      {message && <p role="status" style={{ margin: '12px 0', fontSize: 13, color: '#1F7A73' }}>{message}</p>}
-      {ordersLoading && <p style={{ margin: '12px 0', fontSize: 13, color: '#6B7280' }}>Loading your orders…</p>}
+      {message && <p role="status" className="account-message">{message}</p>}
+      {ordersLoading && !orders.length && <div className="skeleton-card" aria-label="Loading your orders"><i /><i /><i /></div>}
 
       {tab === 'overview' && (
         <>
@@ -569,6 +769,8 @@ export default function Storefront({ products, settings, initialUser }: { produc
   const [customer, setCustomer] = useState<CustomerRecord>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [payTarget, setPayTarget] = useState<PayTarget | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
 
   // cart + wishlist live in this browser only
   useEffect(() => {
@@ -595,7 +797,7 @@ export default function Storefront({ products, settings, initialUser }: { produc
     const [c, o] = await Promise.all([
       supabase.from('musical_customers').select('name, phone, city, address, created_at').eq('user_id', user.id).maybeSingle(),
       supabase.from('musical_orders')
-        .select('id, status, total, ordered_at, payment_method, musical_order_items(product_id, qty, unit_price)')
+        .select('id, status, total, ordered_at, payment_method, musical_order_items(product_id, qty, unit_price), musical_payments(status, method, reference, detail, due_at)')
         .order('ordered_at', { ascending: false }).limit(30),
     ]);
     setCustomer((c.data as CustomerRecord) ?? null);
@@ -622,12 +824,21 @@ export default function Storefront({ products, settings, initialUser }: { produc
     return list.slice(0, 4);
   }, [orders, byId]);
 
+  useEffect(() => {
+    if (!searchOpen && !menuOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { setSearchOpen(false); setMenuOpen(false); } };
+    document.addEventListener('keydown', onKey);
+    if (searchOpen) document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
+  }, [searchOpen, menuOpen]);
+
   const selected = byId.get(selectedId) ?? products[0];
   const searchResults = query.trim()
     ? products.filter(product => `${product.brand} ${product.name} ${product.category} ${product.type}`.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
     : products.slice(0, 5);
 
-  const say = (text: string, ms = 2400) => { setToast(text); window.setTimeout(() => setToast(''), ms); };
+  const say = (text: string, ms = 2400) => { setToast(text); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(''), ms); };
+  const startPayment = (target: PayTarget) => { setPayTarget(target); navigate('pay'); };
   const navigate = (next: Page) => { setLastPage(page); setPage(next); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const browse = (nextCategory = '') => { setCategory(nextCategory); navigate('browse'); };
   const openProduct = (product: Product) => { setSelectedId(product.id); navigate('product'); setSearchOpen(false); setQuery(''); };
@@ -669,14 +880,15 @@ export default function Storefront({ products, settings, initialUser }: { produc
           {page === 'home' && <Home browse={browse} openProduct={openProduct} add={add} wishlist={wishlist} toggleWish={toggleWish} recent={recent} />}
           {page === 'browse' && <Browse key={category} initialCategory={category} openProduct={openProduct} add={add} wishlist={wishlist} toggleWish={toggleWish} />}
           {page === 'product' && selected && <ProductPage product={selected} goBack={() => navigate(lastPage === 'product' ? 'browse' : lastPage)} add={add} openProduct={openProduct} wishlist={wishlist} toggleWish={toggleWish} />}
-          {page === 'cart' && <Cart cart={cart} update={update} remove={id => setCartItems(current => current.filter(item => item.id !== id))} checkout={() => navigate('checkout')} browse={() => browse()} openProduct={openProduct} add={add} recent={recent} />}
-          {page === 'checkout' && <Checkout cart={cart} user={user} customer={customer} onAuth={() => void loadAccount()} onPlaced={() => { setCartItems([]); void loadAccount(); }} onViewOrders={() => navigate('account')} />}
-          {page === 'account' && <Account user={user} customer={customer} orders={orders} ordersLoading={ordersLoading} wishlist={wishlist} openProduct={openProduct} add={add} toggleWish={toggleWish} onAuth={() => void loadAccount()} reload={() => void loadAccount()} signOut={() => void signOut()} />}
+          {page === 'cart' && <Cart signedIn={!!user} cart={cart} update={update} remove={id => setCartItems(current => current.filter(item => item.id !== id))} checkout={() => navigate('checkout')} browse={() => browse()} openProduct={openProduct} add={add} recent={recent} />}
+          {page === 'checkout' && <Checkout cart={cart} user={user} customer={customer} onAuth={() => void loadAccount()} onPlaced={() => { setCartItems([]); void loadAccount(); }} onViewOrders={() => navigate('account')} onPay={startPayment} />}
+          {page === 'pay' && payTarget && <PaymentScreen key={payTarget.id} target={payTarget} onPaid={() => void loadAccount()} onViewOrders={() => navigate('account')} onShop={() => browse()} />}
+          {page === 'account' && <Account onPay={startPayment} user={user} customer={customer} orders={orders} ordersLoading={ordersLoading} wishlist={wishlist} openProduct={openProduct} add={add} toggleWish={toggleWish} onAuth={() => void loadAccount()} reload={() => void loadAccount()} signOut={() => void signOut()} />}
         </main>
 
         <footer><div><BrandMark /><p>Helping Filipino musicians find their sound since 2004.</p></div><div><strong>Shop</strong><button onClick={() => browse('Guitars')}>Instruments</button><button onClick={() => browse('Strings')}>Strings</button><button onClick={() => browse('Accessories')}>Accessories</button></div><div><strong>Support</strong><button>Delivery & pickup</button><button>Returns & warranty</button><button>Contact us</button></div><div><strong>Visit SZKC</strong><span>Manila, Philippines</span><span>Mon–Sat · 9 AM–7 PM</span></div></footer>
 
-        {searchOpen && <div className="search-overlay" onMouseDown={event => { if (event.target === event.currentTarget) setSearchOpen(false); }}><div className="search-panel"><div className="search-input"><Search /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search guitars, strings, brands..." /><button onClick={() => setSearchOpen(false)} aria-label="Close search"><X /></button></div><div className="search-label">{query ? `${searchResults.length} suggestions` : 'Popular right now'}</div>{searchResults.map(product => <button className="search-result" key={product.id} onClick={() => openProduct(product)}><ProductVisual product={product} /><span><small>{product.brand} · {product.type}</small><strong>{product.name}</strong><em>{formatPeso(product.price)}</em></span><ArrowRight /></button>)}</div></div>}
+        {searchOpen && <div className="search-overlay" onMouseDown={event => { if (event.target === event.currentTarget) setSearchOpen(false); }}><div className="search-panel"><div className="search-input"><Search /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search guitars, strings, brands..." onKeyDown={event => { if (event.key === 'Enter' && searchResults[0]) openProduct(searchResults[0]); }} /><button onClick={() => setSearchOpen(false)} aria-label="Close search"><X /></button></div><div className="search-label">{query ? `${searchResults.length} suggestions` : 'Popular right now'}</div>{searchResults.map(product => <button className="search-result" key={product.id} onClick={() => openProduct(product)}><ProductVisual product={product} /><span><small>{product.brand} · {product.type}</small><strong>{product.name}</strong><em>{formatPeso(product.price)}</em></span><ArrowRight /></button>)}</div></div>}
         {toast && <div className="store-toast"><Check size={16} /> {toast}</div>}
       </div>
     </Catalog.Provider>

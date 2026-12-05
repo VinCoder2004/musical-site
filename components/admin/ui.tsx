@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties, type ElementType, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ElementType, type ReactNode } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Download, PlusCircle, Search, X, AlertTriangle } from 'lucide-react';
 
 export const STATUS_PILL: Record<string, { bg: string; color: string }> = {
@@ -17,6 +17,9 @@ export const STATUS_PILL: Record<string, { bg: string; color: string }> = {
   Good: { bg: '#E6F4F3', color: '#1F7A73' },
   'Review Due': { bg: '#FEF3C7', color: '#D97706' },
   Requested: { bg: '#FEF3C7', color: '#D97706' },
+  Paid: { bg: '#DCFCE7', color: '#16A34A' },
+  Pending: { bg: '#FEF3C7', color: '#D97706' },
+  Failed: { bg: '#FEE2E2', color: '#DC2626' },
   Received: { bg: '#DCFCE7', color: '#16A34A' },
   Manager: { bg: '#FEF3E2', color: '#9A6B20' },
   Staff: { bg: '#E6F4F3', color: '#1F7A73' },
@@ -180,8 +183,15 @@ export function TableCard({
                 ))}
               </tr>
             ))}
-            {rows.length === 0 && (
-              <tr><td colSpan={columns.length} className="text-center py-10 text-gray-400">{loading ? 'Loading…' : empty}</td></tr>
+            {rows.length === 0 && loading && Array.from({ length: 6 }).map((_, i) => (
+              <tr key={`sk${i}`} className="border-b border-[#F7F5F2]">
+                {columns.map((column, j) => (
+                  <td key={column + j} className="py-3.5 px-4"><span className="sk-bar" style={{ width: `${55 + ((i * 7 + j * 13) % 40)}%` }} /></td>
+                ))}
+              </tr>
+            ))}
+            {rows.length === 0 && !loading && (
+              <tr><td colSpan={columns.length} className="text-center py-10 text-gray-400">{empty}</td></tr>
             )}
           </tbody>
         </table>
@@ -214,15 +224,19 @@ export function Dialog({
   title: string; description?: string; onClose: () => void; onSubmit?: () => void; submitLabel?: string;
   busy?: boolean; error?: string; wide?: boolean; children: ReactNode; hideSubmit?: boolean;
 }) {
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     document.addEventListener('keydown', close);
     return () => document.removeEventListener('keydown', close);
   }, [onClose]);
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>('input:not([disabled]):not([type=hidden]), select, textarea')?.focus();
+  }, []);
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}
       onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={title}
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={title}
         className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'} max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-[#E5E1DC] shadow-2xl`}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5">
           <div>
@@ -235,7 +249,7 @@ export function Dialog({
           {children}
           {error && <p role="alert" className="text-xs font-medium text-red-600">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-xl border border-[#E5E1DC] px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-[#F7F5F2] cursor-pointer">Cancel</button>
+            <button type="button" onClick={onClose} className="rounded-xl border border-[#E5E1DC] px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-[#F7F5F2] cursor-pointer">{hideSubmit ? 'Close' : 'Cancel'}</button>
             {!hideSubmit && (
               <button type="submit" disabled={busy} className="rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 cursor-pointer" style={{ background: '#C8963E' }}>
                 {busy ? 'Working…' : submitLabel}

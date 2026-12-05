@@ -50,3 +50,9 @@ body {
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+
+/* admin table skeleton */
+.sk-bar { display: block; height: 11px; border-radius: 6px; background: linear-gradient(90deg, #f0ece7 25%, #f8f6f3 50%, #f0ece7 75%); background-size: 200% 100%; animation: sk-shimmer 1.2s ease-in-out infinite; }
+@keyframes sk-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk-bar { animation: none; } }

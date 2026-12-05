@@ -16,6 +16,9 @@ const MESSAGES: Record<string, string> = {
   not_receivable: 'This restock order is no longer open.',
   cannot_demote_self: 'You cannot demote or deactivate your own account.',
   staff_not_found: 'Staff member not found.',
+  payment_pending: 'Online orders can only be completed after the customer has paid.',
+  payment_expired: 'The payment window for this order has expired.',
+  already_paid: 'This order is already paid.',
   invalid_range: 'Please choose a valid date range.',
 };
 

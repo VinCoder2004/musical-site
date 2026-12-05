@@ -14,6 +14,7 @@ const DEFS: Record<string, { label: string; category: string; kind: 'text' | 'nu
   currency: { label: 'Currency code', category: 'General', kind: 'text' },
   tax_rate: { label: 'VAT rate', category: 'Finance', kind: 'number', format: v => `${v}%`, hint: 'Shown for reference; prices are VAT-inclusive.' },
   free_shipping_min: { label: 'Free shipping from', category: 'Shipping', kind: 'number', format: v => `₱${Number(v).toLocaleString('en-PH')}`, hint: 'Orders at or above this subtotal ship free.' },
+  payment_window_minutes: { label: 'Payment window', category: 'Payments', kind: 'number', format: v => `${v} min`, hint: 'Minutes a customer has to pay by GCash/card before the order is cancelled and restocked (1–1440).' },
   shipping_fee: { label: 'Standard shipping fee', category: 'Shipping', kind: 'number', format: v => `₱${Number(v).toLocaleString('en-PH')}` },
 };
 

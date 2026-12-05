@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     if (error) return deny(request, `admin insert: ${error.message}`);
   }
 
-  const supabase = await supabaseServer();
+  const supabase = await supabaseServer("admin");
   const { error: otpErr } = await supabase.auth.verifyOtp({
     type: "magiclink",
     token_hash: tokenHash,

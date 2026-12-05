@@ -7,7 +7,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Managers create staff logins here (needs the service role to create an auth user). */
 export async function POST(request: Request) {
-  const supabase = await supabaseServer();
+  const supabase = await supabaseServer('admin');
   const {
     data: { user },
   } = await supabase.auth.getUser();

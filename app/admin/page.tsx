@@ -5,7 +5,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminPage() {
-  const supabase = await supabaseServer();
+  const supabase = await supabaseServer('admin');
   const {
     data: { user },
   } = await supabase.auth.getUser();

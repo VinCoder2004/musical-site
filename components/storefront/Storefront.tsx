@@ -138,6 +138,8 @@ function Button({
 }
 
 function Rating({ value, reviews }: { value: number; reviews?: number }) {
+  // Hide the rating until the product has at least one review.
+  if (reviews === 0) return null;
   return (
     <span className="rating">
       <Star size={13} fill="currentColor" /> {value}
@@ -524,7 +526,7 @@ function Browse({
         (brand === "All" || item.brand === brand) &&
         item.price <= price &&
         (!stockOnly || item.stock > 0) &&
-        (!rating || item.rating >= 4.8),
+        (!rating || (item.reviews > 0 && item.rating >= 4.8)),
     );
     return [...items].sort((a, b) =>
       sort === "Price: Low to high"
@@ -532,7 +534,7 @@ function Browse({
         : sort === "Price: High to low"
           ? b.price - a.price
           : sort === "Top rated"
-            ? b.rating - a.rating
+            ? (b.reviews > 0 ? b.rating : 0) - (a.reviews > 0 ? a.rating : 0)
             : 0,
     );
   }, [products, brand, category, price, rating, sort, stockOnly]);
@@ -699,8 +701,12 @@ function ProductPage({
           <span className="brand-pill">{product.brand}</span>
           <h1>{product.name}</h1>
           <div className="detail-rating">
-            <Rating value={product.rating} reviews={product.reviews} />
-            <span>•</span>
+            {product.reviews > 0 && (
+              <>
+                <Rating value={product.rating} reviews={product.reviews} />
+                <span>•</span>
+              </>
+            )}
             <span>
               {product.stock
                 ? product.stock <= 5
@@ -2340,6 +2346,35 @@ export default function Storefront({
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [payTarget, setPayTarget] = useState<PayTarget | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const payTargetRef = useRef<PayTarget | null>(null);
+  payTargetRef.current = payTarget;
+
+  // Browser/phone Back button: each page change is a history entry, so Back
+  // returns to the previous page of the store instead of leaving the site.
+  useEffect(() => {
+    // keep Next.js's own history marker (__NA) or it reloads the page on Back
+    window.history.replaceState(
+      { ...window.history.state, page: "home", selectedId: "", category: "" },
+      "",
+    );
+    const onPop = (event: PopStateEvent) => {
+      const st = event.state as {
+        page?: Page;
+        selectedId?: string;
+        category?: string;
+      } | null;
+      let next: Page = st?.page ?? "home";
+      if (next === "pay" && !payTargetRef.current) next = "account";
+      if (st?.selectedId) setSelectedId(st.selectedId);
+      if (st?.category !== undefined) setCategory(st.category);
+      setPage(next);
+      setMenuOpen(false);
+      setSearchOpen(false);
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // cart + wishlist live in this browser only
   useEffect(() => {
@@ -2462,19 +2497,31 @@ export default function Storefront({
     setPayTarget(target);
     navigate("pay");
   };
-  const navigate = (next: Page) => {
+  const navigate = (
+    next: Page,
+    extra: { selectedId?: string; category?: string } = {},
+  ) => {
     setLastPage(page);
     setPage(next);
     setMenuOpen(false);
+    window.history.pushState(
+      {
+        ...window.history.state,
+        page: next,
+        selectedId: extra.selectedId ?? selectedId,
+        category: extra.category ?? category,
+      },
+      "",
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const browse = (nextCategory = "") => {
     setCategory(nextCategory);
-    navigate("browse");
+    navigate("browse", { category: nextCategory });
   };
   const openProduct = (product: Product) => {
     setSelectedId(product.id);
-    navigate("product");
+    navigate("product", { selectedId: product.id });
     setSearchOpen(false);
     setQuery("");
   };

@@ -1643,9 +1643,6 @@ footer span {
     width: 33px;
     height: 36px;
   }
-  .header-actions button:nth-child(2) {
-    display: none;
-  }
   .hero,
   .hero-content {
     min-height: 610px;

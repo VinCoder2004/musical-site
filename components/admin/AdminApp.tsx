@@ -52,6 +52,7 @@ type Notice = {
   detail: string;
   time: string;
   page: NavPage;
+  filter?: string;
   icon: typeof Bell;
 };
 
@@ -71,6 +72,10 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [fadeKey, setFadeKey] = useState(0);
   const [activePage, setActivePage] = useState<NavPage>("Dashboard");
+  const [pageFilter, setPageFilter] = useState<{
+    page: NavPage;
+    value: string;
+  } | null>(null);
   const [openHeaderMenu, setOpenHeaderMenu] = useState<
     "notifications" | "profile" | null
   >(null);
@@ -154,6 +159,7 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
       detail: "Low-stock or sold-out items are ready for review.",
       time: "Live",
       page: "Inventory",
+      filter: "attention",
       icon: PackageSearch,
     });
   }
@@ -164,6 +170,7 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
       detail: "Confirm payment and complete or cancel them.",
       time: "Live",
       page: "Purchases",
+      filter: "Processing",
       icon: ShoppingBag,
     });
   }
@@ -332,9 +339,18 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
     };
   }, []);
 
-  const navigateFromMenu = (page: NavPage) => {
+  const navigateFromMenu = (page: NavPage, filter?: string) => {
     setActivePage(page);
+    setPageFilter(filter ? { page, value: filter } : null);
     setOpenHeaderMenu(null);
+  };
+  const navigateTo = (page: NavPage) => {
+    setActivePage(page);
+    setPageFilter(null);
+  };
+  const badges = {
+    Purchases: stats?.orders.processing ?? 0,
+    Inventory: stats?.inventory.lowStock ?? 0,
   };
 
   const unreadCount = NOTIFICATIONS.filter(
@@ -355,9 +371,10 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
           collapsed={sidebarCollapsed}
           onToggle={() => setSidebarCollapsed((c) => !c)}
           activePage={activePage}
-          onNavigate={setActivePage}
+          onNavigate={navigateTo}
           adminName={admin.fullName}
           adminRole={admin.role === "Manager" ? "Store Manager" : "Staff"}
+          badges={badges}
         />
       </div>
 
@@ -370,11 +387,12 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
               onToggle={() => setMobileSidebarOpen(false)}
               activePage={activePage}
               onNavigate={(p) => {
-                setActivePage(p);
+                navigateTo(p);
                 setMobileSidebarOpen(false);
               }}
               adminName={admin.fullName}
               adminRole={admin.role === "Manager" ? "Store Manager" : "Staff"}
+              badges={badges}
             />
           </div>
           <div
@@ -520,7 +538,10 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
                                 ? current
                                 : [...current, notification.id],
                             );
-                            navigateFromMenu(notification.page);
+                            navigateFromMenu(
+                              notification.page,
+                              notification.filter,
+                            );
                           }}
                           className="w-full flex items-start gap-3 p-3 rounded-xl hover:bg-[#F7F5F2] transition-colors text-left cursor-pointer"
                         >
@@ -667,9 +688,13 @@ export default function AdminApp({ admin }: { admin: AdminProfile }) {
         {/* Body */}
         {activePage !== "Dashboard" && (
           <AdminPages
+            key={`${activePage}:${pageFilter?.page === activePage ? pageFilter.value : ""}`}
             page={activePage}
             admin={admin}
-            onNavigate={setActivePage}
+            filter={
+              pageFilter?.page === activePage ? pageFilter.value : undefined
+            }
+            onNavigate={navigateTo}
             onChanged={refreshAll}
           />
         )}

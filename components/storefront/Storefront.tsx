@@ -1002,7 +1002,7 @@ function authMessage(
 }
 
 function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
-  const [mode, setMode] = useState<"in" | "up">("in");
+  const [mode, setMode] = useState<"in" | "up" | "forgot">("in");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1014,6 +1014,22 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
     setError("");
     setNotice("");
     const supabase = supabaseBrowser();
+    if (mode === "forgot") {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        form.email.trim(),
+        { redirectTo: `${window.location.origin}/?reset=1` },
+      );
+      setBusy(false);
+      if (resetError && /rate|too many|seconds/i.test(resetError.message))
+        return setError(
+          "Too many attempts right now. Please wait a minute and try again.",
+        );
+      // Same message whether or not the email has an account, so nobody can probe for accounts.
+      setNotice(
+        "If an account exists for that email, we’ve sent a link to reset your password. Check your inbox (and spam).",
+      );
+      return;
+    }
     if (mode === "in") {
       const { error: signInError } = await supabase.auth.signInWithPassword({
         email: form.email.trim(),
@@ -1051,8 +1067,18 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
       <span>
         <CircleUserRound size={30} />
       </span>
-      <h1>{mode === "in" ? "Sign in" : "Create your account"}</h1>
-      <p>{reason}</p>
+      <h1>
+        {mode === "in"
+          ? "Sign in"
+          : mode === "up"
+            ? "Create your account"
+            : "Reset your password"}
+      </h1>
+      <p>
+        {mode === "forgot"
+          ? "Enter your account email and we’ll send you a link to choose a new password."
+          : reason}
+      </p>
       <form
         onSubmit={submit}
         className="form-grid"
@@ -1079,18 +1105,35 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
             required
           />
         </label>
-        <label className="wide">
-          Password
-          <input
-            type="password"
-            value={form.password}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, password: e.target.value }))
-            }
-            autoComplete={mode === "in" ? "current-password" : "new-password"}
-            required
-          />
-        </label>
+        {mode !== "forgot" && (
+          <label className="wide">
+            Password
+            <input
+              type="password"
+              value={form.password}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, password: e.target.value }))
+              }
+              autoComplete={mode === "in" ? "current-password" : "new-password"}
+              required
+            />
+          </label>
+        )}
+        {mode === "in" && (
+          <div className="wide" style={{ marginTop: -6 }}>
+            <button
+              type="button"
+              className="text-action"
+              onClick={() => {
+                setMode("forgot");
+                setError("");
+                setNotice("");
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
+        )}
         {error && (
           <p
             className="wide"
@@ -1115,7 +1158,9 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
               ? "Please wait…"
               : mode === "in"
                 ? "Sign in"
-                : "Create account"}
+                : mode === "up"
+                  ? "Create account"
+                  : "Send reset link"}
           </Button>
         </div>
       </form>
@@ -1129,8 +1174,108 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
       >
         {mode === "in"
           ? "New here? Create an account"
-          : "Already have an account? Sign in"}
+          : mode === "forgot"
+            ? "Back to sign in"
+            : "Already have an account? Sign in"}
       </button>
+    </div>
+  );
+}
+
+/** Shown after the customer opens the reset link from their email. */
+function ResetPasswordPanel({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (password.length < 8)
+      return setError("Use a password with at least 8 characters.");
+    if (password !== confirm) return setError("The two passwords don’t match.");
+    setBusy(true);
+    const { error: updateError } = await supabaseBrowser().auth.updateUser({
+      password,
+    });
+    setBusy(false);
+    if (updateError) {
+      return setError(
+        /session/i.test(updateError.message)
+          ? "This reset link is invalid or has expired. Please request a new one."
+          : /same|different/i.test(updateError.message)
+            ? "Choose a password you haven’t used before."
+            : "We couldn’t update your password. Please try again.",
+      );
+    }
+    onDone();
+  }
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 200,
+        overflowY: "auto",
+        background: "#F7F5F2",
+        padding: "40px 0",
+      }}
+    >
+      <div
+        className="checkout-success store-container"
+        style={{ maxWidth: 440 }}
+      >
+        <span>
+          <Lock size={30} />
+        </span>
+        <h1>Choose a new password</h1>
+        <p>Enter a new password for your account.</p>
+        <form
+          onSubmit={submit}
+          className="form-grid"
+          style={{ textAlign: "left", width: "100%" }}
+        >
+          <label className="wide">
+            New password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </label>
+          <label className="wide">
+            Confirm new password
+            <input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              required
+            />
+          </label>
+          {error && (
+            <p
+              className="wide"
+              role="alert"
+              style={{ color: "#B91C1C", fontSize: 13 }}
+            >
+              {error}
+            </p>
+          )}
+          <div className="wide">
+            <Button disabled={busy}>
+              {busy ? "Please wait…" : "Update password"}
+            </Button>
+          </div>
+        </form>
+        <button className="text-action" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
@@ -2496,6 +2641,7 @@ export default function Storefront({
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [payTarget, setPayTarget] = useState<PayTarget | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
   const payTargetRef = useRef<PayTarget | null>(null);
   payTargetRef.current = payTarget;
@@ -2556,8 +2702,26 @@ export default function Storefront({
   }, [wishlist, hydrated]);
 
   useEffect(() => {
-    const { data } = supabaseBrowser().auth.onAuthStateChange(
-      (_event, session) => {
+    // Arriving from the "reset password" email: open the new-password form.
+    const supabase = supabaseBrowser(); // creating the client lets it read ?code= from the link
+    if (new URLSearchParams(window.location.search).get("reset") === "1") {
+      setRecovering(true);
+      // Tidy the URL only after Supabase has finished using the link.
+      void supabase.auth.getSession().then(() => {
+        const params = new URLSearchParams(window.location.search);
+        params.delete("reset");
+        params.delete("code");
+        const qs = params.toString();
+        window.history.replaceState(
+          window.history.state,
+          "",
+          window.location.pathname + (qs ? `?${qs}` : ""),
+        );
+      });
+    }
+    const { data } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (event === "PASSWORD_RECOVERY") setRecovering(true);
         setUser(
           session?.user
             ? { id: session.user.id, email: session.user.email ?? "" }
@@ -2788,6 +2952,15 @@ export default function Storefront({
             </div>
           </div>
         </header>
+
+        {recovering && (
+          <ResetPasswordPanel
+            onDone={() => {
+              setRecovering(false);
+              say("Password updated. You’re signed in.");
+            }}
+          />
+        )}
 
         <main>
           {page === "home" && (

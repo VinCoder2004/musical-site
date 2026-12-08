@@ -34,6 +34,7 @@ interface RestockRow {
   unit_cost: number | string;
   status: string;
   requested_at: string;
+  received_at?: string | null;
   musical_products: { name: string; brand: string } | null;
   musical_suppliers: { name: string } | null;
 }
@@ -81,6 +82,7 @@ export default function InventoryPage({ onChanged, filter }: PageProps) {
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierOpt[]>([]);
   const [restocks, setRestocks] = useState<RestockRow[]>([]);
+  const [received, setReceived] = useState<RestockRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"all" | "attention">(
@@ -101,7 +103,7 @@ export default function InventoryPage({ onChanged, filter }: PageProps) {
   const load = useCallback(async () => {
     setLoading(true);
     const supabase = supabaseBrowser();
-    const [p, s, r] = await Promise.all([
+    const [p, s, r, rec] = await Promise.all([
       supabase.from("musical_products").select("*").order("sku"),
       supabase
         .from("musical_suppliers")
@@ -115,10 +117,19 @@ export default function InventoryPage({ onChanged, filter }: PageProps) {
         )
         .order("requested_at", { ascending: false })
         .limit(12),
+      supabase
+        .from("musical_restock_orders")
+        .select(
+          "id, qty, unit_cost, status, requested_at, received_at, musical_products(name, brand), musical_suppliers(name)",
+        )
+        .eq("status", "Received")
+        .order("received_at", { ascending: false })
+        .limit(50),
     ]);
     setProducts((p.data ?? []) as ProductRow[]);
     setSuppliers((s.data ?? []) as SupplierOpt[]);
     setRestocks((r.data ?? []) as unknown as RestockRow[]);
+    setReceived((rec.data ?? []) as unknown as RestockRow[]);
     setLoading(false);
   }, []);
   useEffect(() => {
@@ -131,6 +142,13 @@ export default function InventoryPage({ onChanged, filter }: PageProps) {
     onChanged();
   };
 
+  const recent30 = useMemo(() => {
+    const since = Date.now() - 30 * 86_400_000;
+    return received.filter(
+      (r) => r.received_at && new Date(r.received_at).getTime() >= since,
+    );
+  }, [received]);
+  const units30 = recent30.reduce((sum, r) => sum + r.qty, 0);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = products.filter(
@@ -387,6 +405,35 @@ export default function InventoryPage({ onChanged, filter }: PageProps) {
           ) : (
             ""
           ),
+        ])}
+      />
+
+      <TableCard
+        title="Recent Restocks"
+        color="#1F7A73"
+        loading={loading}
+        toolbar={
+          <span className="text-[10px] font-medium text-gray-500">
+            Last 30 days: {num(units30)} unit{units30 === 1 ? "" : "s"} in{" "}
+            {recent30.length} restock{recent30.length === 1 ? "" : "s"}
+          </span>
+        }
+        empty="No restocks received yet. When you mark a restock order as received, it shows up here."
+        columns={[
+          "Received",
+          "Product",
+          "Supplier",
+          "Units Added",
+          "Total Cost",
+        ]}
+        rows={received.slice(0, 10).map((r) => [
+          r.received_at ? shortDate(r.received_at) : "—",
+          r.musical_products
+            ? `${r.musical_products.brand} ${r.musical_products.name}`
+            : "—",
+          r.musical_suppliers?.name ?? "—",
+          `+${num(r.qty)}`,
+          peso(Number(r.unit_cost) * r.qty),
         ])}
       />
 

@@ -2708,6 +2708,11 @@ export default function Storefront({
     // ?code= (PKCE link) or #...type=recovery (older link style). Nothing else on this
     // site signs in through a link, so these only appear for a password reset.
     const search = new URLSearchParams(window.location.search);
+    if (search.get("reset") === "expired") {
+      setToast("That reset link is invalid or has expired. Please request a new one.");
+      window.setTimeout(() => setToast(""), 7000);
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+    }
     if (
       search.get("reset") === "1" ||
       search.has("code") ||

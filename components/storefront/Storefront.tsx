@@ -2704,13 +2704,23 @@ export default function Storefront({
   useEffect(() => {
     // Arriving from the "reset password" email: open the new-password form.
     const supabase = supabaseBrowser(); // creating the client lets it read ?code= from the link
-    if (new URLSearchParams(window.location.search).get("reset") === "1") {
+    // Supabase may drop our ?reset=1 when it redirects, so also recognise its own markers:
+    // ?code= (PKCE link) or #...type=recovery (older link style). Nothing else on this
+    // site signs in through a link, so these only appear for a password reset.
+    const search = new URLSearchParams(window.location.search);
+    if (
+      search.get("reset") === "1" ||
+      search.has("code") ||
+      /type=recovery/.test(window.location.hash)
+    ) {
       setRecovering(true);
       // Tidy the URL only after Supabase has finished using the link.
       void supabase.auth.getSession().then(() => {
         const params = new URLSearchParams(window.location.search);
         params.delete("reset");
         params.delete("code");
+        if (/type=recovery/.test(window.location.hash))
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
         const qs = params.toString();
         window.history.replaceState(
           window.history.state,

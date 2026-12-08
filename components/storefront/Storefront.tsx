@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,8 @@ import {
   ChevronRight,
   CircleUserRound,
   CreditCard,
+  Eye,
+  EyeOff,
   Filter,
   Heart,
   Lock,
@@ -1001,18 +1004,139 @@ function authMessage(
   }
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function passwordStrength(pw: string) {
+  if (!pw) return 0;
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score++;
+  return Math.max(score, 1);
+}
+const STRENGTH_LABEL = ["", "Weak", "Fair", "Good", "Strong"];
+
+function AuthField({
+  label,
+  error,
+  action,
+  children,
+}: {
+  label: string;
+  error?: string;
+  action?: React.ReactNode;
+  children: (id: string) => React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className={`auth-field ${error ? "has-error" : ""}`}>
+      <div className="auth-label-row">
+        <label htmlFor={id}>{label}</label>
+        {action}
+      </div>
+      {children(id)}
+      {error && (
+        <small className="auth-error" role="alert">
+          {error}
+        </small>
+      )}
+    </div>
+  );
+}
+
+function PasswordInput({
+  id,
+  value,
+  onChange,
+  autoComplete,
+  invalid,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  autoComplete: string;
+  invalid?: boolean;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="auth-input">
+      <input
+        id={id}
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        aria-invalid={invalid || undefined}
+        placeholder="••••••••"
+      />
+      <button
+        type="button"
+        className="auth-eye"
+        onClick={() => setShow((s) => !s)}
+        aria-label={show ? "Hide password" : "Show password"}
+      >
+        {show ? <EyeOff size={17} /> : <Eye size={17} />}
+      </button>
+    </div>
+  );
+}
+
+function StrengthMeter({ password }: { password: string }) {
+  const level = passwordStrength(password);
+  return (
+    <div className="auth-strength" data-level={level} aria-live="polite">
+      <span>
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      <small>
+        {level ? `${STRENGTH_LABEL[level]} password` : "Use at least 8 characters"}
+      </small>
+    </div>
+  );
+}
+
 function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
   const [mode, setMode] = useState<"in" | "up" | "forgot">("in");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [fieldErr, setFieldErr] = useState<{
+    name?: string;
+    email?: string;
+    password?: string;
+  }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sent, setSent] = useState(false);
+
+  const go = (next: "in" | "up" | "forgot") => {
+    setMode(next);
+    setFieldErr({});
+    setError("");
+    setNotice("");
+    setSent(false);
+  };
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError("");
     setNotice("");
+    const errs: typeof fieldErr = {};
+    if (!EMAIL_RE.test(form.email.trim()))
+      errs.email = "Enter a valid email address.";
+    if (mode === "up" && form.name.trim().length < 2)
+      errs.name = "Please enter your name.";
+    if (mode === "up" && form.password.length < 8)
+      errs.password = "Use at least 8 characters.";
+    if (mode === "in" && !form.password)
+      errs.password = "Enter your password.";
+    setFieldErr(errs);
+    if (Object.keys(errs).length) return;
+
+    setBusy(true);
     const supabase = supabaseBrowser();
     if (mode === "forgot") {
       const { error: resetError } = await supabaseImplicit().auth.resetPasswordForEmail(
@@ -1025,9 +1149,7 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
           "Too many attempts right now. Please wait a minute and try again.",
         );
       // Same message whether or not the email has an account, so nobody can probe for accounts.
-      setNotice(
-        "If an account exists for that email, we’ve sent a link to reset your password. Check your inbox (and spam).",
-      );
+      setSent(true);
       return;
     }
     if (mode === "in") {
@@ -1039,14 +1161,6 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
       if (signInError) return setError(authMessage(signInError, "in"));
       onDone();
     } else {
-      if (form.name.trim().length < 2) {
-        setBusy(false);
-        return setError("Please enter your name.");
-      }
-      if (form.password.length < 8) {
-        setBusy(false);
-        return setError("Use a password with at least 8 characters.");
-      }
       const { data, error: signUpError } = await supabase.auth.signUp({
         email: form.email.trim(),
         password: form.password,
@@ -1062,122 +1176,223 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
     }
   }
 
+  const heading =
+    mode === "in"
+      ? "Welcome back"
+      : mode === "up"
+        ? "Create your account"
+        : "Reset your password";
+  const sub =
+    mode === "forgot"
+      ? "Enter your account email and we’ll send you a link to choose a new password."
+      : reason;
+
   return (
-    <div className="checkout-success store-container" style={{ maxWidth: 440 }}>
-      <span>
-        <CircleUserRound size={30} />
-      </span>
-      <h1>
-        {mode === "in"
-          ? "Sign in"
-          : mode === "up"
-            ? "Create your account"
-            : "Reset your password"}
-      </h1>
-      <p>
-        {mode === "forgot"
-          ? "Enter your account email and we’ll send you a link to choose a new password."
-          : reason}
-      </p>
-      <form
-        onSubmit={submit}
-        className="form-grid"
-        style={{ textAlign: "left", width: "100%" }}
-      >
-        {mode === "up" && (
-          <label className="wide">
-            Full name
-            <input
-              value={form.name}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              autoComplete="name"
-              required
-            />
-          </label>
-        )}
-        <label className="wide">
-          Email
-          <input
-            type="email"
-            value={form.email}
-            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-            autoComplete="email"
-            required
-          />
-        </label>
-        {mode !== "forgot" && (
-          <label className="wide">
-            Password
-            <input
-              type="password"
-              value={form.password}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, password: e.target.value }))
-              }
-              autoComplete={mode === "in" ? "current-password" : "new-password"}
-              required
-            />
-          </label>
-        )}
-        {mode === "in" && (
-          <div className="wide" style={{ marginTop: -6 }}>
+    <div className="auth-shell store-container">
+      <aside className="auth-aside" aria-hidden="true">
+        <BrandMark />
+        <div>
+          <h2>Everything for your sound.</h2>
+          <p>
+            Guitars, strings and gear from authorized partners, delivered fast
+            across the Philippines.
+          </p>
+          <ul>
+            <li>
+              <PackageCheck size={18} />
+              <span>
+                <strong>Track every order</strong>
+                See status and payment in one place
+              </span>
+            </li>
+            <li>
+              <Heart size={18} />
+              <span>
+                <strong>Save your favorites</strong>
+                Keep a wishlist for later
+              </span>
+            </li>
+            <li>
+              <ShieldCheck size={18} />
+              <span>
+                <strong>Authentic gear</strong>
+                Authorized supply partners only
+              </span>
+            </li>
+          </ul>
+        </div>
+        <small>© SZKC Music Store</small>
+      </aside>
+
+      <section className="auth-card">
+        {mode === "forgot" ? (
+          <button type="button" className="auth-back" onClick={() => go("in")}>
+            <ArrowLeft size={15} /> Back to sign in
+          </button>
+        ) : (
+          <div className="auth-tabs" role="tablist" data-mode={mode}>
+            <span className="auth-tab-pill" />
             <button
               type="button"
-              className="text-action"
-              onClick={() => {
-                setMode("forgot");
-                setError("");
-                setNotice("");
-              }}
+              role="tab"
+              aria-selected={mode === "in"}
+              onClick={() => go("in")}
             >
-              Forgot password?
+              Sign in
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "up"}
+              onClick={() => go("up")}
+            >
+              Create account
             </button>
           </div>
         )}
-        {error && (
-          <p
-            className="wide"
-            role="alert"
-            style={{ color: "#B91C1C", fontSize: 13 }}
-          >
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p
-            className="wide"
-            role="status"
-            style={{ color: "#1F7A73", fontSize: 13 }}
-          >
-            {notice}
-          </p>
-        )}
-        <div className="wide">
-          <Button disabled={busy}>
-            {busy
-              ? "Please wait…"
-              : mode === "in"
-                ? "Sign in"
-                : mode === "up"
-                  ? "Create account"
-                  : "Send reset link"}
-          </Button>
+
+        <div className="auth-body" key={`${mode}-${sent}`}>
+          {sent ? (
+            <div className="auth-sent">
+              <span>
+                <Check size={28} />
+              </span>
+              <h1>Check your email</h1>
+              <p>
+                If an account exists for <strong>{form.email.trim()}</strong>,
+                we’ve sent a link to reset your password. It can take a minute —
+                check your spam folder too.
+              </p>
+              <button
+                type="button"
+                className="auth-submit secondary"
+                onClick={() => go("in")}
+              >
+                Back to sign in
+              </button>
+            </div>
+          ) : (
+            <>
+              <h1>{heading}</h1>
+              <p className="auth-sub">{sub}</p>
+              <form onSubmit={submit} noValidate>
+                {error && (
+                  <p className="auth-banner error" role="alert">
+                    {error}
+                  </p>
+                )}
+                {notice && (
+                  <p className="auth-banner ok" role="status">
+                    {notice}
+                  </p>
+                )}
+                {mode === "up" && (
+                  <AuthField label="Full name" error={fieldErr.name}>
+                    {(id) => (
+                      <div className="auth-input">
+                        <input
+                          id={id}
+                          value={form.name}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, name: e.target.value }))
+                          }
+                          autoComplete="name"
+                          placeholder="Juan Dela Cruz"
+                          aria-invalid={!!fieldErr.name || undefined}
+                        />
+                      </div>
+                    )}
+                  </AuthField>
+                )}
+                <AuthField label="Email" error={fieldErr.email}>
+                  {(id) => (
+                    <div className="auth-input">
+                      <input
+                        id={id}
+                        type="email"
+                        inputMode="email"
+                        value={form.email}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, email: e.target.value }))
+                        }
+                        autoComplete="email"
+                        placeholder="you@email.com"
+                        aria-invalid={!!fieldErr.email || undefined}
+                      />
+                    </div>
+                  )}
+                </AuthField>
+                {mode !== "forgot" && (
+                  <AuthField
+                    label="Password"
+                    error={fieldErr.password}
+                    action={
+                      mode === "in" ? (
+                        <button
+                          type="button"
+                          className="auth-link"
+                          onClick={() => go("forgot")}
+                        >
+                          Forgot password?
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    {(id) => (
+                      <>
+                        <PasswordInput
+                          id={id}
+                          value={form.password}
+                          onChange={(value) =>
+                            setForm((f) => ({ ...f, password: value }))
+                          }
+                          autoComplete={
+                            mode === "in" ? "current-password" : "new-password"
+                          }
+                          invalid={!!fieldErr.password}
+                        />
+                        {mode === "up" && (
+                          <StrengthMeter password={form.password} />
+                        )}
+                      </>
+                    )}
+                  </AuthField>
+                )}
+                <button className="auth-submit" disabled={busy}>
+                  {busy ? (
+                    <>
+                      <i className="auth-spin" /> Please wait…
+                    </>
+                  ) : mode === "in" ? (
+                    "Sign in"
+                  ) : mode === "up" ? (
+                    "Create account"
+                  ) : (
+                    "Send reset link"
+                  )}
+                </button>
+              </form>
+              {mode !== "forgot" && (
+                <p className="auth-switch">
+                  {mode === "in"
+                    ? "New to SZKC? "
+                    : "Already have an account? "}
+                  <button
+                    type="button"
+                    className="auth-link"
+                    onClick={() => go(mode === "in" ? "up" : "in")}
+                  >
+                    {mode === "in" ? "Create an account" : "Sign in"}
+                  </button>
+                </p>
+              )}
+            </>
+          )}
         </div>
-      </form>
-      <button
-        className="text-action"
-        onClick={() => {
-          setMode(mode === "in" ? "up" : "in");
-          setError("");
-          setNotice("");
-        }}
-      >
-        {mode === "in"
-          ? "New here? Create an account"
-          : mode === "forgot"
-            ? "Back to sign in"
-            : "Already have an account? Sign in"}
-      </button>
+        <p className="auth-trust">
+          <Lock size={13} /> Secure sign-in · Your details are encrypted
+        </p>
+      </section>
     </div>
   );
 }
@@ -1188,13 +1403,19 @@ function ResetPasswordPanel({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErr, setFieldErr] = useState<{
+    password?: string;
+    confirm?: string;
+  }>({});
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    if (password.length < 8)
-      return setError("Use a password with at least 8 characters.");
-    if (password !== confirm) return setError("The two passwords don’t match.");
+    const errs: typeof fieldErr = {};
+    if (password.length < 8) errs.password = "Use at least 8 characters.";
+    if (confirm !== password) errs.confirm = "The two passwords don’t match.";
+    setFieldErr(errs);
+    if (Object.keys(errs).length) return;
     setBusy(true);
     const { error: updateError } = await supabaseBrowser().auth.updateUser({
       password,
@@ -1213,69 +1434,64 @@ function ResetPasswordPanel({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 200,
-        overflowY: "auto",
-        background: "#F7F5F2",
-        padding: "40px 0",
-      }}
-    >
-      <div
-        className="checkout-success store-container"
-        style={{ maxWidth: 440 }}
-      >
-        <span>
-          <Lock size={30} />
-        </span>
-        <h1>Choose a new password</h1>
-        <p>Enter a new password for your account.</p>
-        <form
-          onSubmit={submit}
-          className="form-grid"
-          style={{ textAlign: "left", width: "100%" }}
-        >
-          <label className="wide">
-            New password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </label>
-          <label className="wide">
-            Confirm new password
-            <input
-              type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-          </label>
-          {error && (
-            <p
-              className="wide"
-              role="alert"
-              style={{ color: "#B91C1C", fontSize: 13 }}
-            >
-              {error}
-            </p>
-          )}
-          <div className="wide">
-            <Button disabled={busy}>
-              {busy ? "Please wait…" : "Update password"}
-            </Button>
-          </div>
-        </form>
-        <button className="text-action" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
+    <div className="auth-overlay">
+      <section className="auth-card auth-reset">
+        <div className="auth-body">
+          <span className="auth-badge">
+            <Lock size={22} />
+          </span>
+          <h1>Choose a new password</h1>
+          <p className="auth-sub">
+            Pick a strong password you haven’t used on this site before.
+          </p>
+          <form onSubmit={submit} noValidate>
+            {error && (
+              <p className="auth-banner error" role="alert">
+                {error}
+              </p>
+            )}
+            <AuthField label="New password" error={fieldErr.password}>
+              {(id) => (
+                <>
+                  <PasswordInput
+                    id={id}
+                    value={password}
+                    onChange={setPassword}
+                    autoComplete="new-password"
+                    invalid={!!fieldErr.password}
+                  />
+                  <StrengthMeter password={password} />
+                </>
+              )}
+            </AuthField>
+            <AuthField label="Confirm new password" error={fieldErr.confirm}>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  value={confirm}
+                  onChange={setConfirm}
+                  autoComplete="new-password"
+                  invalid={!!fieldErr.confirm}
+                />
+              )}
+            </AuthField>
+            <button className="auth-submit" disabled={busy}>
+              {busy ? (
+                <>
+                  <i className="auth-spin" /> Please wait…
+                </>
+              ) : (
+                "Update password"
+              )}
+            </button>
+          </form>
+          <p className="auth-switch">
+            <button type="button" className="auth-link" onClick={onDone}>
+              Cancel
+            </button>
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
@@ -2717,12 +2933,12 @@ export default function Storefront({
         window.location.pathname + (qs ? `?${qs}` : ""),
       );
     };
-    const linkExpired = () => {
+    const linkExpired = (why = "") => {
       setRecovering(false);
       setToast(
-        "That reset link is invalid or has expired. Please request a new one.",
+        `That reset link is invalid or has expired. Please request a new one.${why ? ` (${why})` : ""}`,
       );
-      window.setTimeout(() => setToast(""), 7000);
+      window.setTimeout(() => setToast(""), 15000);
     };
 
     if (
@@ -2730,7 +2946,12 @@ export default function Storefront({
       hash.get("error_code") === "otp_expired" ||
       hash.get("error")
     ) {
-      linkExpired();
+      linkExpired(
+        hash.get("error_description")?.replace(/\+/g, " ") ||
+          hash.get("error_code") ||
+          hash.get("error") ||
+          "link rejected",
+      );
       cleanUrl();
     } else if (
       hash.get("type") === "recovery" &&
@@ -2745,7 +2966,7 @@ export default function Storefront({
           refresh_token: hash.get("refresh_token")!,
         })
         .then(({ error }) => {
-          if (error) linkExpired();
+          if (error) linkExpired(error.message);
           cleanUrl();
         });
     } else if (search.get("reset") === "1" || search.has("code")) {

@@ -43,6 +43,7 @@ import { supabaseBrowser, supabaseImplicit } from "@/lib/supabase/client";
 import { friendlyError } from "@/lib/errors";
 import { formatPeso, type Product, type StoreSettings } from "@/lib/types";
 import "./storefront.css";
+import "./storefront-polish.css";
 
 type Page =
   | "home"

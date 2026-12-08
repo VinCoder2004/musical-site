@@ -40,7 +40,9 @@ export async function POST(request: Request) {
   }
   const orderId = String(body.orderId ?? '');
   const method = String(body.method ?? '');
-  if (!/^TXN-\d{6}-\d{4,}$/.test(orderId) || !['GCash', 'Credit/Debit Card'].includes(method)) return fail('Invalid request.');
+  const switching = body.action === 'switch';
+  const allowed = switching ? ['GCash', 'Credit/Debit Card', 'Cash on Delivery'] : ['GCash', 'Credit/Debit Card'];
+  if (!/^TXN-\d{6}-\d{4,}$/.test(orderId) || !allowed.includes(method)) return fail('Invalid request.');
 
   // The order must belong to this customer (RLS) and still be waiting for payment.
   const { data: order } = await supabase
@@ -52,9 +54,38 @@ export async function POST(request: Request) {
   const payment = (Array.isArray(order.musical_payments) ? order.musical_payments[0] : order.musical_payments) as PaymentRow | null;
   if (order.status !== 'Processing' || !payment) return fail('This order can no longer be paid.', 409);
   if (payment.status === 'Paid') return fail('This order is already paid.', 409);
-  if (order.payment_method !== method) return fail('Payment method does not match the order.', 409);
+  if (!switching && order.payment_method !== method) return fail('Payment method does not match the order.', 409);
   if (payment.due_at && new Date(payment.due_at).getTime() < Date.now()) {
     return fail('The payment window for this order has expired. Please place a new order.', 409);
+  }
+
+  // Let the customer change their mind: switch the payment method of an unpaid order.
+  // The original payment window is kept, so switching can never extend how long stock is held.
+  if (switching) {
+    if (payment.status !== 'Pending' || !payment.due_at) return fail('This order can no longer change payment method.', 409);
+    if (order.payment_method !== method) {
+      const service = supabaseService();
+      const cod = method === 'Cash on Delivery';
+      const upPay = await service
+        .from('musical_payments')
+        .update(cod ? { method, due_at: null } : { method })
+        .eq('order_id', orderId)
+        .eq('status', 'Pending');
+      if (upPay.error) return fail('We could not change the payment method. Please try again.', 500);
+      const upOrder = await service.from('musical_orders').update({ payment_method: method }).eq('id', orderId);
+      if (upOrder.error) {
+        await service.from('musical_payments').update({ method: order.payment_method, due_at: payment.due_at }).eq('order_id', orderId);
+        return fail('We could not change the payment method. Please try again.', 500);
+      }
+      await service.from('musical_activity_log').insert({
+        actor: user.email ?? 'customer',
+        action: 'payment_method_changed',
+        entity: 'order',
+        entity_id: orderId,
+        detail: `${order.payment_method} -> ${method}`,
+      });
+    }
+    return Response.json({ ok: true, method });
   }
 
   let detail = '';

@@ -1173,18 +1173,25 @@ const formatExpiry = (value: string) => {
 function PaymentScreen({
   target,
   onPaid,
+  onSwitched,
   onViewOrders,
   onShop,
 }: {
   target: PayTarget;
   onPaid: () => void;
+  onSwitched: () => void;
   onViewOrders: () => void;
   onShop: () => void;
 }) {
   const left = useCountdown(target.dueAt);
   const expired = left !== null && left <= 0;
-  const isGcash = target.method === "GCash";
-  const [stage, setStage] = useState<"form" | "processing" | "paid">("form");
+  const [method, setMethod] = useState(target.method);
+  const [changing, setChanging] = useState(false);
+  const isGcash = method === "GCash";
+  const [stage, setStage] = useState<
+    "form" | "choose" | "processing" | "paid" | "cod"
+  >("form");
+  const [pick, setPick] = useState(target.method);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
   const [receipt, setReceipt] = useState<{
@@ -1223,7 +1230,7 @@ function PaymentScreen({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: target.id,
-          method: target.method,
+          method,
           card: isGcash ? undefined : card,
           gcash: isGcash ? { mobile: gcash.mobile, otp: gcash.otp } : undefined,
         }),
@@ -1240,7 +1247,7 @@ function PaymentScreen({
       } else {
         setReceipt({
           reference: data.reference ?? "",
-          detail: data.detail ?? target.method,
+          detail: data.detail ?? method,
           at: new Date().toLocaleString("en-PH", {
             dateStyle: "medium",
             timeStyle: "short",
@@ -1260,6 +1267,139 @@ function PaymentScreen({
     }
   }
 
+  async function switchTo(next: string) {
+    if (next === method || changing) return;
+    setError("");
+    setChanging(true);
+    try {
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: target.id,
+          action: "switch",
+          method: next,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!response.ok || !data.ok) {
+        setError(data.error ?? "Could not change the payment method.");
+        return;
+      }
+      setMethod(next);
+      setGcash((g) => ({ ...g, otp: "", sent: false }));
+      onSwitched();
+      setStage(next === "Cash on Delivery" ? "cod" : "form");
+    } catch {
+      setError("We couldn’t reach the payment service. Please try again.");
+    } finally {
+      setChanging(false);
+    }
+  }
+
+  if (stage === "choose") {
+    const options = [
+      { id: "GCash", title: "GCash", note: "Pay instantly (demo)", icon: <span className="gcash">G</span> },
+      { id: "Credit/Debit Card", title: "Credit or debit card", note: "Visa or Mastercard (demo)", icon: <CreditCard size={18} /> },
+      { id: "Cash on Delivery", title: "Cash on delivery", note: "Pay when your order arrives", icon: <Truck size={18} /> },
+    ];
+    const confirm = () =>
+      pick === method ? setStage("form") : void switchTo(pick);
+    return (
+      <div className="checkout-page store-container">
+        <CheckoutSteps step={3} />
+        <form
+          className="checkout-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            confirm();
+          }}
+        >
+          <button
+            type="button"
+            className="back-link"
+            onClick={() => {
+              setError("");
+              setStage("form");
+            }}
+          >
+            <ArrowLeft size={15} /> Back to payment
+          </button>
+          <span className="eyebrow">Payment method</span>
+          <h1>How would you like to pay?</h1>
+          <section>
+            <div className="payment-options">
+              {options.map((option) => (
+                <label key={option.id}>
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={pick === option.id}
+                    onChange={() => setPick(option.id)}
+                  />
+                  {option.icon}
+                  <span>
+                    <strong>{option.title}</strong>
+                    <small>{option.note}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {error && (
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+          <button type="submit" hidden />
+        </form>
+        <aside className="order-summary checkout-summary">
+          <h2>Order {target.id}</h2>
+          <span>
+            <small>Amount due</small>
+            <strong>{formatPeso(target.total)}</strong>
+          </span>
+          {left !== null && (
+            <span>
+              <small>Pay within</small>
+              <strong>{clock(left)}</strong>
+            </span>
+          )}
+          <Button onClick={confirm} disabled={changing}>
+            Continue
+          </Button>
+          <p>
+            <ShieldCheck size={14} /> Your items are reserved until the timer
+            ends
+          </p>
+        </aside>
+      </div>
+    );
+  }
+  if (stage === "cod") {
+    return (
+      <div className="checkout-success store-container">
+        <CheckoutSteps step={4} />
+        <span>
+          <Check size={34} />
+        </span>
+        <h1>Order received</h1>
+        <p>
+          Order <strong>{target.id}</strong> is now Cash on delivery. Please
+          prepare {formatPeso(target.total)} when it arrives.
+        </p>
+        <div className="receipt-actions">
+          <Button onClick={onViewOrders}>View my orders</Button>
+          <Button kind="secondary" onClick={onShop}>
+            Continue shopping
+          </Button>
+        </div>
+      </div>
+    );
+  }
   if (stage === "paid" && receipt) {
     return (
       <div className="checkout-success store-container">
@@ -1350,6 +1490,17 @@ function PaymentScreen({
           void pay();
         }}
       >
+        <button
+          type="button"
+          className="back-link"
+          onClick={() => {
+            setError("");
+            setPick(method);
+            setStage("choose");
+          }}
+        >
+          <ArrowLeft size={15} /> Change payment method
+        </button>
         <span className="eyebrow">Secure payment</span>
         <h1>{isGcash ? "Pay with GCash" : "Pay by card"}</h1>
         <div className="demo-banner">
@@ -2348,6 +2499,8 @@ export default function Storefront({
   const toastTimer = useRef<number | undefined>(undefined);
   const payTargetRef = useRef<PayTarget | null>(null);
   payTargetRef.current = payTarget;
+  const cartCountRef = useRef(0);
+  cartCountRef.current = cartItems.length;
 
   // Browser/phone Back button: each page change is a history entry, so Back
   // returns to the previous page of the store instead of leaving the site.
@@ -2365,6 +2518,14 @@ export default function Storefront({
       } | null;
       let next: Page = st?.page ?? "home";
       if (next === "pay" && !payTargetRef.current) next = "account";
+      // Checkout empties the cart once the order is placed, so Back from the payment
+      // page lands on the account page, where the unpaid order can be resumed.
+      if (
+        next === "checkout" &&
+        payTargetRef.current &&
+        cartCountRef.current === 0
+      )
+        next = "account";
       if (st?.selectedId) setSelectedId(st.selectedId);
       if (st?.category !== undefined) setCategory(st.category);
       setPage(next);
@@ -2697,6 +2858,7 @@ export default function Storefront({
               key={payTarget.id}
               target={payTarget}
               onPaid={() => void loadAccount()}
+              onSwitched={() => void loadAccount()}
               onViewOrders={() => navigate("account")}
               onShop={() => browse()}
             />

@@ -36,7 +36,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import { supabaseBrowser, supabaseImplicit } from "@/lib/supabase/client";
 import { friendlyError } from "@/lib/errors";
 import { formatPeso, type Product, type StoreSettings } from "@/lib/types";
 import "./storefront.css";
@@ -1015,7 +1015,7 @@ function AuthPanel({ reason, onDone }: { reason: string; onDone: () => void }) {
     setNotice("");
     const supabase = supabaseBrowser();
     if (mode === "forgot") {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+      const { error: resetError } = await supabaseImplicit().auth.resetPasswordForEmail(
         form.email.trim(),
         { redirectTo: `${window.location.origin}/?reset=1` },
       );
@@ -2704,35 +2704,54 @@ export default function Storefront({
   useEffect(() => {
     // Arriving from the "reset password" email: open the new-password form.
     const supabase = supabaseBrowser(); // creating the client lets it read ?code= from the link
-    // Supabase may drop our ?reset=1 when it redirects, so also recognise its own markers:
-    // ?code= (PKCE link) or #...type=recovery (older link style). Nothing else on this
-    // site signs in through a link, so these only appear for a password reset.
     const search = new URLSearchParams(window.location.search);
-    if (search.get("reset") === "expired") {
-      setToast("That reset link is invalid or has expired. Please request a new one.");
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const cleanUrl = (dropCode = false) => {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("reset");
+      if (dropCode) params.delete("code");
+      const qs = params.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + (qs ? `?${qs}` : ""),
+      );
+    };
+    const linkExpired = () => {
+      setRecovering(false);
+      setToast(
+        "That reset link is invalid or has expired. Please request a new one.",
+      );
       window.setTimeout(() => setToast(""), 7000);
-      window.history.replaceState(window.history.state, "", window.location.pathname);
-    }
+    };
+
     if (
-      search.get("reset") === "1" ||
-      search.has("code") ||
-      /type=recovery/.test(window.location.hash)
+      search.get("reset") === "expired" ||
+      hash.get("error_code") === "otp_expired" ||
+      hash.get("error")
     ) {
+      linkExpired();
+      cleanUrl();
+    } else if (
+      hash.get("type") === "recovery" &&
+      hash.get("access_token") &&
+      hash.get("refresh_token")
+    ) {
+      // Link from the reset email: the tokens are in the address, so it works on any device.
       setRecovering(true);
-      // Tidy the URL only after Supabase has finished using the link.
-      void supabase.auth.getSession().then(() => {
-        const params = new URLSearchParams(window.location.search);
-        params.delete("reset");
-        params.delete("code");
-        if (/type=recovery/.test(window.location.hash))
-          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-        const qs = params.toString();
-        window.history.replaceState(
-          window.history.state,
-          "",
-          window.location.pathname + (qs ? `?${qs}` : ""),
-        );
-      });
+      void supabase.auth
+        .setSession({
+          access_token: hash.get("access_token")!,
+          refresh_token: hash.get("refresh_token")!,
+        })
+        .then(({ error }) => {
+          if (error) linkExpired();
+          cleanUrl();
+        });
+    } else if (search.get("reset") === "1" || search.has("code")) {
+      // Same-browser (code) link, or the server route /auth/confirm.
+      setRecovering(true);
+      void supabase.auth.getSession().then(() => cleanUrl(true));
     }
     const { data } = supabase.auth.onAuthStateChange(
       (event, session) => {

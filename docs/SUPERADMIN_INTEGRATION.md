@@ -68,5 +68,7 @@ Musical admins then sign in again on the musical site (it has its own Supabase a
 
 `GET /api/feed` (Authorization: Bearer token) returns the same summary as the vehicle RPC
 (`grossSales, completedOrders, unitsSold, activeCustomers, lowStockAlerts, grossProfitMargin, products[], monthly[]`)
-plus `currency`, `payments` (counts by status) and `detail` (`orders, inventory, customers, activities` in the
-super-admin row formats). Only **Completed** orders count as sales; statuses are mapped Completed → "Paid".
+plus `daily[]` (one `{day, grossSales, orders}` row per Manila day, last 800 days), `currency`, `payments` (counts by status) and `detail` (`orders, inventory, customers, activities` in the
+super-admin row formats). **Completed and Processing** orders count as sales (the same rule as the musical dashboard; `completedOrders` is the
+count of those orders). Cancelled and Refunded are excluded. Revenue is the product subtotal, excluding shipping.
+Statuses in `detail` are mapped Completed → "Paid".

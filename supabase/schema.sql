@@ -1104,6 +1104,10 @@ begin
 end $$;
 
 -- ---------- feed for the SZKC super admin (service_role only) ----------------
+-- Super-admin feed. Uses the SAME rule as musical_dashboard: revenue, orders, units and
+-- customers come from Completed + Processing orders (product subtotal, excl. shipping).
+-- `daily` gives one row per Manila day for the last 800 days so the super admin can sum
+-- exact windows (This week, Last 7 days, ...) instead of pro-rating the monthly rows.
 create or replace function public.musical_feed()
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
@@ -1111,7 +1115,7 @@ begin
     raise exception 'not_authorized' using errcode = '42501';
   end if;
   return (
-    with done as (select * from musical_orders where status = 'Completed'),
+    with done as (select * from musical_orders where status in ('Completed','Processing')),
     ci as (select i.product_id, i.qty, i.unit_price, i.unit_cost, i.order_id
              from musical_order_items i join done d on d.id = i.order_id),
     per_product as (
@@ -1126,6 +1130,13 @@ begin
       select to_char(ordered_at at time zone 'Asia/Manila', 'YYYY-MM') as month,
              sum(subtotal) as gross, count(*) as orders
       from done group by 1
+    ),
+    per_day as (
+      select (ordered_at at time zone 'Asia/Manila')::date as day,
+             sum(subtotal) as gross, count(*) as orders
+      from done
+      where (ordered_at at time zone 'Asia/Manila')::date >= (now() at time zone 'Asia/Manila')::date - 799
+      group by 1
     )
     select jsonb_build_object(
       'currency', 'PHP',
@@ -1146,6 +1157,10 @@ begin
       'monthly', (select coalesce(jsonb_agg(jsonb_build_object(
                       'month', month, 'grossSales', gross, 'orders', orders) order by month), '[]'::jsonb)
                     from per_month),
+      'daily', (select coalesce(jsonb_agg(jsonb_build_object(
+                      'day', to_char(day, 'YYYY-MM-DD'), 'grossSales', gross, 'orders', orders)
+                      order by day), '[]'::jsonb)
+                    from per_day),
       'detail', jsonb_build_object(
         'orders', (select coalesce(jsonb_agg(jsonb_build_object(
                       'id', l.id, 'customer', l.customer_name, 'organization', 'Instruments Division',
